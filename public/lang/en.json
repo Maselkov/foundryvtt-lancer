@@ -624,12 +624,29 @@
       "apply": "Apply {names}",
       "untilNextTurn": "{names} until the end of their next turn",
       "gruntSaved": "A Grunt that saves takes no damage.",
-      "gruntHeat": "{name} is a Grunt: heat from another source destroys it."
+      "gruntHeat": "{name} is a Grunt: heat from another source destroys it.",
+      "ifAlready": "{label} (already {status}: {instead})",
+      "ifAlreadyOnce": "{label} (already {status}: {instead}, 1/scene)",
+      "oncePerSceneUsed": "{name} has already been affected by this once this scene."
+    },
+    "forcedMove": {
+      "push": "Push {distance}",
+      "pull": "Pull {distance}",
+      "knockback": "Knockback {distance}",
+      "anyDirection": "{label} (any direction)",
+      "hint": "{label}: click where {name} ends up (shaded). Right-click or Escape cancels.",
+      "notThere": "It can't be moved there: pick a shaded space.",
+      "nowhere": "{name} has nowhere free to be moved to.",
+      "otherScene": "View the scene {name} is on to move it.",
+      "noGM": "A GM needs to be online to move a token you don't own."
     },
     "mines": {
       "behavior": {
         "FIELDS": {
-          "note": { "label": "Note", "hint": "This area is a planted mine's trigger: it is placed and removed with the mine." }
+          "note": {
+            "label": "Note",
+            "hint": "This area is a planted mine's trigger: it is placed and removed with the mine."
+          }
         }
       },
       "triggerArea": "{name} trigger",
