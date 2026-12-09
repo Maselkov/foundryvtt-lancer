@@ -40,6 +40,8 @@ export class DamageRollFlow extends Flow<LancerFlowState.DamageRollData> {
   static steps = [
     "initDamageData",
     "setDamageTags",
+    // The Walk of Kings: melee attacks gain AP
+    "applyEmperorDamageRules",
     "setDamageTargets",
     "showDamageHUD",
     "rollReliable",

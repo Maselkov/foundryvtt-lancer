@@ -2,6 +2,7 @@ import { LancerActor } from "./actor/lancer-actor";
 import { handleDeployRequest } from "./flows/deploy";
 import { handleMineRequest } from "./flows/mines";
 import { handleApplyCondition } from "./flows/effect-actions";
+import { handleEmperorRequest } from "./flows/emperor";
 import { tokenScrollText, type TokenScrollTextOptions, userOwnsActor } from "./util/misc";
 
 function socketScrollText(msg: { action: string; data: Partial<TokenScrollTextOptions> }) {
@@ -31,6 +32,9 @@ export default function handleSocketMessage(msg: { action: string; data: any }) 
       break;
     case "applyCondition":
       handleApplyCondition(msg.data);
+      break;
+    case "emperor":
+      handleEmperorRequest(msg.data);
       break;
     default:
       console.warn(`Lancer | Unhandled socket message action: ${msg.action}`);

@@ -196,6 +196,9 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
 
     const armorDamage = Math.ceil(damage.Kinetic + damage.Energy + damage.Explosive + damage.Variable);
     let totalDamage = armorDamage + damage.Burn;
+    // The Emperor's SOVEREIGN PRESENCE: a condemned character "takes +1 damage any time they take damage"
+    const condemned = totalDamage > 0 && this.isCondemned();
+    if (condemned) totalDamage += 1;
     let overshieldUsed = 0;
     // Reduce Overshield first
     if (this.system.overshield.value) {
@@ -224,7 +227,8 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
       changes["system.structure.value"] = 0;
     }
 
-    taskPromises.push(this.update(changes));
+    // Who dealt it, for what reacts to taking damage (the Walk of Kings)
+    taskPromises.push(this.update(changes, { lancerDamage: { source, dealt: overshieldUsed + totalDamage > 0 } }));
 
     // Create a chat message which reports the applied damage
     const damageStrings = [];
@@ -253,6 +257,7 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
       damageStrings.push(`${damage.Heat}<i class="cci cci-heat damage--heat i--2"></i>`);
       totalTypes += 1;
     }
+    if (condemned) damageStrings.push(game.i18n.localize("lancer.emperor.condemned.extra"));
     const allDamageString = damageStrings.length ? damageStrings.join(", ") : "0";
     const totalDamageString = totalTypes > 1 ? ` (${overshieldUsed + totalDamage} total) ` : "";
     const chatContent = `<div class="flexrow">
@@ -278,6 +283,14 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
     taskPromises.push(createChatMessageStep(this, chatContent));
     await Promise.all(taskPromises);
     return totalDamage;
+  }
+
+  /** Condemned by an Emperor's SOVEREIGN PRESENCE (see flows/emperor.ts) */
+  isCondemned(): boolean {
+    return this.effects.some(e => {
+      const mark = e.getFlag(game.system.id as any, "emperor" as any) as { kind?: string } | undefined;
+      return mark?.kind === "condemned" && !e.disabled && !(e as any).duration?.expired;
+    });
   }
 
   /* -------------------------------------------- */

@@ -7,6 +7,7 @@ import { userOwnsActor } from "../../util/misc";
 import { meltdownTurnEnd, meltdownTurnStart } from "../../flows/meltdown";
 import { armMinesTurnEnd, smokeTurnEnd } from "../../flows/mines";
 import { npcFeaturesTurnEnd, npcFeaturesTurnStart } from "../../flows/npc-features";
+import { emperorTurnStart } from "../../flows/emperor";
 
 const lp = LANCER.log_prefix;
 
@@ -49,6 +50,9 @@ function processStartTurn(actor: LancerActor) {
 
   // Firebreak Shields come down; Deployable Turrets get their attack card
   npcFeaturesTurnStart(actor);
+
+  // An Emperor's condemnations run out
+  emperorTurnStart(actor);
 
   // Refresh actions.
   modAction(actor, false);

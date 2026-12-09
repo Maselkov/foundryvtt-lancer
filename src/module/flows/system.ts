@@ -23,6 +23,8 @@ export class SystemFlow extends Flow<LancerFlowState.SystemUseData> {
     "checkItemCharged",
     // Sniper's Mark, Engineer's Mark, Deployable Turret, Firebreak Shield
     "npcFeatureUse",
+    // Dominion's Breadth, the Walk of Kings, Ayah of the Syzygy
+    "emperorSystemUse",
     // TODO: check for targets and prompt for saves
     // "setSaveTargets",
     // "rollSaves",

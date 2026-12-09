@@ -701,7 +701,12 @@
       "damageTitle": "{name} damage",
       "tooClose": "Mines can't be planted adjacent to another mine. Shift-click to plant it anyway.",
       "occupied": "Mines are planted in a free space. Shift-click to plant it anyway.",
-      "stat": { "agi": "AGILITY", "sys": "SYSTEMS", "hull": "HULL", "eng": "ENGINEERING" },
+      "stat": {
+        "agi": "AGILITY",
+        "sys": "SYSTEMS",
+        "hull": "HULL",
+        "eng": "ENGINEERING"
+      },
       "effect": {
         "smoke": "Everything within the Burst 3 has soft cover until the end of the detonating character's next turn, when the smoke disperses.",
         "explosive": "Characters in the Burst 1 take 2d6 Explosive damage on a failed AGILITY save, half on a success.",
@@ -727,6 +732,54 @@
             "hint": "The largest SIZE this cover can hide. Bigger characters don't get hard cover from it, and characters at least this size can shoot over it. Leave blank for cover big enough for anything."
           }
         }
+      }
+    },
+    "emperor": {
+      "notesTitle": "Emperor",
+      "needTarget": "Target exactly one character first.",
+      "beyondSensors": "{name} is {distance} spaces away, beyond your Sensors ({sensors}).",
+      "dischargeHit": "{amount} AP energy damage to:",
+      "dischargeNone": "No hostile characters were caught in it.",
+      "dominion": {
+        "effect": "Dominion's Breadth ({name})",
+        "notMech": "Dominion's Breadth can only target a mech.",
+        "pulse": "Dominion's Breadth: {name}'s pulse"
+      },
+      "walk": {
+        "effect": "The Walk of Kings ({name})",
+        "notAlly": "The Walk of Kings can only target an allied character.",
+        "blast": "The Walk of Kings: {name}'s blast"
+      },
+      "condemned": {
+        "effect": "Condemned ({name})",
+        "label": "Condemned",
+        "button": "Condemn",
+        "used": "Sovereign Presence has already condemned someone this round.",
+        "title": "Sovereign Presence",
+        "text": "{name} is condemned. On a failed save, they take +1 damage whenever they take damage until the start of the Emperor's next turn.",
+        "extra": "+1 (Condemned)"
+      },
+      "supercharge": {
+        "effect": "Supercharged Overshield ({name})"
+      },
+      "ayah": {
+        "region": "Āyah of the Syzygy ({name})",
+        "placeHint": "Click a space within Sensors to place the field. Right click or Escape cancels.",
+        "tooFar": "That space is {distance} spaces away, beyond your Sensors ({sensors}). Shift-click to place it anyway.",
+        "discharge": "Āyah of the Syzygy: {name} sets off the field"
+      },
+      "bow": {
+        "supercharged": "is an ally: not attacked. Overshield supercharged (+4, or Overshield 2 if they had none)."
+      },
+      "xerxes": {
+        "bolt": "Xerxes Apex bolt:",
+        "damage": "2 AP damage",
+        "overshield": "+2 Overshield",
+        "pickHint": "Click a character within Range 3 of {name}. Right click or Escape cancels.",
+        "notCharacter": "The bolt can only strike a character.",
+        "tooFar": "{name} is {distance} spaces away; the bolt reaches Range 3. Shift-click to strike them anyway.",
+        "struckDamage": "Xerxes Apex bolt struck {name} for 2 AP damage.",
+        "struckOvershield": "Xerxes Apex bolt gave {name} +2 Overshield."
       }
     }
   },

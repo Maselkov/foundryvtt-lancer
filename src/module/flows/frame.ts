@@ -22,6 +22,9 @@ const SCENE_CORE_POWERS: Record<string, string> = {
   // Everest: "For the rest of this scene, you gain +1 Accuracy on all attacks, checks, and saves;
   // additionally, 1/turn, you can Boost as a free action."
   "hyperspec fuel injector": "hyperspec",
+  // Emperor: "For the rest of this scene, any mech targeted by an attack using the Marathon Arc Bow
+  // releases a bolt of lightning" (the bolts are buttons on the Arc Bow's attack card)
+  "darian regalia": "xerxes",
 };
 
 /**

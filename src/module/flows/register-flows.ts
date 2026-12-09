@@ -11,6 +11,7 @@ import { FullRepairFlow, registerFullRepairSteps } from "./full-repair";
 import { registerItemUtilSteps } from "./item-utils";
 import { NPCRechargeFlow, registerNPCSteps } from "./npc";
 import { registerNpcFeatureSteps, TurretAttackFlow } from "./npc-features";
+import { registerEmperorSteps } from "./emperor";
 import { OverchargeFlow, registerOverchargeSteps } from "./overcharge";
 import { OverheatFlow, registerOverheatSteps } from "./overheat";
 import { registerScanSteps, ScanFlow } from "./scan";
@@ -73,6 +74,7 @@ export function registerFlows() {
   registerFullRepairSteps(flowSteps);
   registerNPCSteps(flowSteps);
   registerNpcFeatureSteps(flowSteps);
+  registerEmperorSteps(flowSteps);
   registerActionTrackSteps(flowSteps);
 
   Hooks.callAll("lancer.registerFlows", flowSteps, flows);

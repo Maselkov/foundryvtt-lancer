@@ -27,6 +27,8 @@ export class ActivationFlow extends Flow<LancerFlowState.ActionUseData> {
     "checkItemDestroyed",
     "checkItemLimited",
     "checkItemCharged",
+    // Dominion's Breadth, the Walk of Kings, Ayah of the Syzygy
+    "emperorSystemUse",
     // Does anything need to be done here?
     // TODO: template placer for grenades?
     // TODO: damage roller for grenades and mines?

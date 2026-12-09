@@ -20,6 +20,19 @@ const STAT_PATH: Record<SaveStat, string> = {
 export interface EffectCondition {
   statuses: string[];
   untilNextTurnEnd: boolean;
+  /** Something other than a status that failing inflicts (the Emperor's condemnation), by its handler's id. */
+  custom?: { id: string; source?: string };
+}
+
+/** What a custom condition does to whoever fails the save, and what to call it on the card. */
+interface CustomCondition {
+  label: () => string;
+  apply: (actor: LancerActor, source: string | undefined) => Promise<void>;
+}
+const CUSTOM_CONDITIONS = new Map<string, CustomCondition>();
+
+export function registerCustomCondition(id: string, handler: CustomCondition) {
+  CUSTOM_CONDITIONS.set(id, handler);
 }
 
 /** One thing an effect's text asks for: a save (with what failing it inflicts), or conditions outright. */
@@ -61,7 +74,8 @@ const SAVE = /\b(?:succeed on|succeed at|pass|make|makes)\s+an?\s+(hull|agility|
 const INFLICTS =
   /\b(?:is|are|be|becomes?|gains?|receives?|suffers?|knocked|knocks?\s+\w+)\b(?:\s+(?:also|then|immediately|knocked))*\s+(?:and\s+)?(?:lock[\s-]?on|impaired|slow(?:ed)?|immobili[sz]ed|jammed|shredded|exposed|prone|stunned)\b/i;
 // The target's next turn, not the attacker's: anything else we leave for the GM to remove
-const NEXT_TURN = /until the end of (?:their|its|his|her|the target'?s|the character'?s|that character'?s|each target'?s) next turn/i;
+const NEXT_TURN =
+  /until the end of (?:their|its|his|her|the target'?s|the character'?s|that character'?s|each target'?s) next turn/i;
 // Sentences about the user itself, not its target
 const SELF = /\b(?:you|yourself|itself|this npc|the npc|this mech)\b/i;
 
@@ -124,7 +138,8 @@ function statusLabel(id: string): string {
 }
 
 function conditionLabel(c: EffectCondition): string {
-  const names = c.statuses.map(statusLabel).join(", ");
+  const custom = c.custom ? CUSTOM_CONDITIONS.get(c.custom.id)?.label() : null;
+  const names = [...c.statuses.map(statusLabel), ...(custom ? [custom] : [])].join(", ");
   return c.untilNextTurnEnd ? game.i18n.format("lancer.effectActions.untilNextTurn", { names }) : names;
 }
 
@@ -133,7 +148,7 @@ function saveTargetOf(actor: LancerActor): number {
   return Number.isFinite(n) && n > 0 ? n : 10;
 }
 
-function buttonsFor(source: LancerActor, token: Token, effects: ParsedEffect[]): string {
+export function buttonsFor(source: LancerActor, token: Token, effects: ParsedEffect[]): string {
   const actor = token.actor as LancerActor | null;
   if (!actor) return "";
   const stats: Record<SaveStat, string> = {
@@ -144,10 +159,14 @@ function buttonsFor(source: LancerActor, token: Token, effects: ParsedEffect[]):
   };
   return effects
     .map(e => {
-      const condition: EffectCondition = { statuses: e.statuses, untilNextTurnEnd: e.untilNextTurnEnd };
+      const condition: EffectCondition = {
+        statuses: e.statuses,
+        untilNextTurnEnd: e.untilNextTurnEnd,
+        ...(e.custom ? { custom: e.custom } : {}),
+      };
       if (e.save) {
         const target = saveTargetOf(source);
-        const fails = e.statuses.length ? ` → ${conditionLabel(condition)}` : "";
+        const fails = e.statuses.length || e.custom ? ` → ${conditionLabel(condition)}` : "";
         return `<a class="flow-button lancer-button" data-flow-type="effectSave" data-actor-id="${actor.uuid}"
           data-check-type="${e.save}" data-save-target="${target}" data-condition="${attr(condition)}">
           <i class="cci cci-save i--3"></i> ${game.i18n.format("lancer.mines.saveButton", {
@@ -181,8 +200,7 @@ export function effectActionsHtml(args: {
   always?: string[];
   targetOnly?: boolean;
 }): string {
-  const parse = (texts?: string[]) =>
-    (texts ?? []).flatMap(t => parseEffectText(t, { targetOnly: args.targetOnly }));
+  const parse = (texts?: string[]) => (texts ?? []).flatMap(t => parseEffectText(t, { targetOnly: args.targetOnly }));
   const onHit = parse(args.onHit);
   const onCrit = parse(args.onCrit);
   const always = parse(args.always);
@@ -206,7 +224,11 @@ export function effectActionsHtml(args: {
 }
 
 /** The effect texts of an NPC feature or mech weapon/system, by when they apply. */
-export function itemEffectTexts(item: LancerItem | null | undefined): { onHit: string[]; onCrit: string[]; effect: string[] } {
+export function itemEffectTexts(item: LancerItem | null | undefined): {
+  onHit: string[];
+  onCrit: string[];
+  effect: string[];
+} {
   const sys = (item?.system ?? {}) as { on_hit?: string; on_crit?: string; effect?: string };
   return {
     onHit: sys.on_hit ? [sys.on_hit] : [],
@@ -221,7 +243,15 @@ function parseCondition(raw: string | undefined): EffectCondition | null {
   try {
     const c = JSON.parse(raw ?? "");
     if (!Array.isArray(c?.statuses)) return null;
-    return { statuses: c.statuses.filter((s: unknown) => typeof s === "string"), untilNextTurnEnd: !!c.untilNextTurnEnd };
+    const custom =
+      typeof c.custom?.id === "string"
+        ? { id: c.custom.id, ...(typeof c.custom.source === "string" ? { source: c.custom.source } : {}) }
+        : null;
+    return {
+      statuses: c.statuses.filter((s: unknown) => typeof s === "string"),
+      untilNextTurnEnd: !!c.untilNextTurnEnd,
+      ...(custom ? { custom } : {}),
+    };
   } catch {
     return null;
   }
@@ -231,6 +261,7 @@ export async function applyEffectCondition(actor: LancerActor, condition: Effect
   for (const status of condition.statuses) {
     await applyTableCondition(actor, { status, untilNextTurnEnd: condition.untilNextTurnEnd });
   }
+  if (condition.custom) await CUSTOM_CONDITIONS.get(condition.custom.id)?.apply(actor, condition.custom.source);
 }
 
 interface ConditionRequest {
@@ -303,9 +334,10 @@ export async function resolveEffectSave(
 ): Promise<string> {
   const success = total >= save.target;
   save.success = success;
-  if (!success && save.fail?.statuses.length) await applyEffectCondition(actor, save.fail);
+  const inflicts = !!save.fail?.statuses.length || !!save.fail?.custom;
+  if (!success && inflicts) await applyEffectCondition(actor, save.fail!);
   let text = game.i18n.format(success ? "lancer.mines.saved" : "lancer.mines.failed", { target: String(save.target) });
-  if (!success && save.fail?.statuses.length) text += " " + conditionLabel(save.fail) + ".";
+  if (!success && inflicts) text += " " + conditionLabel(save.fail!) + ".";
   if (success && isGrunt(actor)) text += " " + game.i18n.localize("lancer.effectActions.gruntSaved");
   return text;
 }

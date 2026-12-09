@@ -88,6 +88,7 @@ export class BasicAttackFlow extends Flow<LancerFlowState.AttackRollData> {
     "showAttackHUD",
     "rollAttacks",
     "applyFeatureAttackRules",
+    "applyEmperorAttackRules",
     "applySelfHeat",
     "printAttackCard",
   ];
@@ -132,6 +133,7 @@ export class WeaponAttackFlow extends Flow<LancerFlowState.WeaponRollData> {
     "showAttackHUD",
     "rollAttacks",
     "applyFeatureAttackRules",
+    "applyEmperorAttackRules",
     "applySelfHeat",
     "updateItemAfterAction",
     "printAttackCard",

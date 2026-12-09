@@ -91,6 +91,7 @@ import { isCheckOutcomeId, registerTableConditionHooks } from "./module/flows/ta
 import { beginMeltdownDamageFlow } from "./module/flows/meltdown";
 import { registerCoverBehavior } from "./module/canvas/cover";
 import { beginTurretAttack, registerNpcFeatureHooks } from "./module/flows/npc-features";
+import { beginCondemn, beginXerxesBolt, registerEmperorHooks } from "./module/flows/emperor";
 import { registerCorePowerHooks } from "./module/flows/frame";
 import { registerCoverHover } from "./module/canvas/cover-hover";
 import {
@@ -174,6 +175,7 @@ Hooks.once("init", () => {
   registerMineBehavior();
   registerMineHooks();
   registerNpcFeatureHooks();
+  registerEmperorHooks();
   registerCorePowerHooks();
   CONFIG.Actor.dataModels[EntryType.MECH] = MechModel;
   CONFIG.Actor.dataModels[EntryType.PILOT] = PilotModel;
@@ -660,6 +662,12 @@ Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
         }
         case "applyCondition":
           requestApplyCondition(element);
+          break;
+        case "emperorCondemn":
+          beginCondemn(element);
+          break;
+        case "xerxesBolt":
+          beginXerxesBolt(element);
           break;
         case "turretAttack":
           beginTurretAttack(element.dataset.tokenUuid ?? "", element.dataset.targetUuid || undefined);
