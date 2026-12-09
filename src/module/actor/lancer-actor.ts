@@ -1217,8 +1217,9 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
     return runDeployableAction(this, field, () => flow.begin());
   }
 
-  async beginStructureFlow(): Promise<boolean> {
-    const flow = new StructureFlow(this);
+  /** `direct`: structure damage dealt outright (Sniper's Mark), rather than from reaching 0 HP */
+  async beginStructureFlow(options?: { direct?: boolean }): Promise<boolean> {
+    const flow = new StructureFlow(this, options?.direct ? { direct: true } : undefined);
     return await flow.begin();
   }
 

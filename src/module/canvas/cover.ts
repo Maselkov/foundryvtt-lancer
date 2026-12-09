@@ -183,6 +183,16 @@ export interface TokenCover {
   allies?: boolean;
   /** SIZE of an `object`, if not the token's own */
   size?: number;
+  /**
+   * How close, in spaces, a character must be to count as adjacent to an `object` for its hard cover
+   * (House Guard's Front Rank: "within Range 2"). Default 1.
+   */
+  reach?: number;
+  /**
+   * Cover it also gives everyone within `reach`, from all directions (House Guard's Greater Guardian:
+   * "Guardian now additionally grants soft cover to all adjacent allies from all directions").
+   */
+  around?: "soft" | "hard";
 }
 
 /** Core deployables that are or give cover, by name. */
@@ -204,8 +214,18 @@ function isDefeated(token: Token): boolean {
   return !!token.actor?.statuses.has(CONFIG.specialStatusEffects.DEFEATED as string);
 }
 
-function hasGuardian(token: Token): boolean {
-  const actor = token.actor as any;
+/** The rank the mech's pilot has in House Guard (KTB), or 0. */
+function houseGuardRank(actor: any): number {
+  if (!actor?.is_mech?.()) return 0;
+  const pilot = actor.system.pilot?.value;
+  const talent = pilot?.items?.find?.(
+    (i: any) =>
+      i.type === "talent" && (i.system.lid === "t_house_guard" || i.name?.trim().toLowerCase() === "house guard")
+  );
+  return Number(talent?.system.curr_rank) || 0;
+}
+
+function hasGuardianTrait(actor: any): boolean {
   if (actor?.is_mech?.()) {
     const traits = (actor.system.loadout?.frame?.value?.system.traits ?? []) as { name?: string }[];
     return traits.some(t => t.name?.trim().toLowerCase() === "guardian");
@@ -214,6 +234,21 @@ function hasGuardian(token: Token): boolean {
     return actor.items.some((i: any) => i.type === "npc_feature" && i.name?.trim().toLowerCase() === "guardian");
   }
   return false;
+}
+
+/**
+ * GUARDIAN: "Adjacent allied characters can use the mech for hard cover". House Guard ranks change it:
+ * Front Rank (I) makes "adjacent" mean within Range 2, and Greater Guardian (II) grants the trait and
+ * adds soft cover to adjacent allies from all directions.
+ */
+function guardianCover(token: Token): TokenCover | null {
+  const actor = token.actor as any;
+  const rank = houseGuardRank(actor);
+  if (!hasGuardianTrait(actor) && rank < 2) return null;
+  const cover: TokenCover = { kind: "hard", shape: "object", allies: true };
+  if (rank >= 1) cover.reach = 2;
+  if (rank >= 2) cover.around = "soft";
+  return cover;
 }
 
 /** The cover a token provides, if any. */
@@ -234,9 +269,28 @@ export function tokenCover(token: Token): TokenCover | null {
   if (actor.is_mech?.() || actor.is_npc?.()) {
     // "destroyed mechs and vehicles" are hard cover
     if (isDefeated(token)) return { kind: "hard", shape: "object" };
-    if (hasGuardian(token)) return { kind: "hard", shape: "object", allies: true };
+    const guardian = guardianCover(token);
+    if (guardian) return guardian;
   }
   return null;
+}
+
+// ===== Firebreak Shield =====
+
+/**
+ * Firebreak Shields (the Pyro's soft-cover line, flagged `firebreak`) the target is benefiting from
+ * against this attacker: the line from attacker to target passes through one.
+ */
+export function firebreakShieldsBetween(attacker: Token, target: Token): RegionDocument[] {
+  const scene = canvas.scene as any;
+  if (!scene) return [];
+  return (scene.regions.contents as RegionDocument[]).filter(region => {
+    if (!region.getFlag(game.system.id as any, "firebreak" as any)) return false;
+    if (!atElevation(region, target)) return false;
+    const shape = regionShape(region);
+    if (shape.contains(target.center)) return false;
+    return segmentHits(shape, attacker.center, target.center);
+  });
 }
 
 // ===== Working out cover =====
@@ -246,6 +300,10 @@ interface CoverSource {
   kind: "soft" | "hard";
   /** Largest size it can hide; null for any */
   size: number | null;
+  /** The token it is, for cover from tokens */
+  token?: Token;
+  /** How close counts as adjacent to it, for cover from tokens */
+  reach?: number;
 }
 
 /** The enabled cover regions on a scene. */
@@ -268,6 +326,24 @@ export function regionSources(scene: Scene | null | undefined, target: Token): C
 
 const allied = (a: Token, b: Token) => a.document.disposition === b.document.disposition;
 
+/** Spaces between two tokens, measured the way attack ranges are; null if it can't be measured. */
+function distanceBetween(a: Token, b: Token): number | null {
+  try {
+    return (a.document as LancerTokenDocument).computeRange(b.document as LancerTokenDocument);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the target is next to the cover, or within its reach for a token with one. */
+function nextTo(source: CoverSource, target: Token): boolean {
+  if (source.token && (source.reach ?? 1) > 1) {
+    const d = distanceBetween(source.token, target);
+    if (d !== null) return d <= source.reach!;
+  }
+  return isAdjacent(source.shape, target);
+}
+
 function better(a: Cover, b: Cover): Cover {
   return Math.max(a, b) as Cover;
 }
@@ -280,6 +356,12 @@ function areaCover(attacker: Token, target: Token, covers: [Token, TokenCover][]
   let result = Cover.None;
   for (const [token, cover] of covers) {
     if (cover.allies && !allied(token, target)) continue;
+    if (cover.around && token !== target) {
+      const near = distanceBetween(token, target);
+      if (near !== null && near <= (cover.reach ?? 1)) {
+        result = better(result, cover.around === "hard" ? Cover.Hard : Cover.Soft);
+      }
+    }
     const value = cover.kind === "hard" ? Cover.Hard : Cover.Soft;
     if (cover.shape === "burst") {
       let distance: number;
@@ -330,7 +412,13 @@ export function coverBetween(attacker: Token, target: Token): Cover {
   for (const [token, cover] of tokenCovers) {
     if (cover.shape !== "object" || token === target) continue;
     if (cover.allies && !allied(token, target)) continue;
-    sources.push({ shape: tokenShape(token), kind: cover.kind, size: cover.size ?? tokenSize(token) });
+    sources.push({
+      shape: tokenShape(token),
+      kind: cover.kind,
+      size: cover.size ?? tokenSize(token),
+      token,
+      reach: cover.reach,
+    });
   }
 
   const area = areaCover(attacker, target, tokenCovers);
@@ -345,7 +433,7 @@ export function coverBetween(attacker: Token, target: Token): Cover {
   for (const source of blocking) {
     if (source.kind !== "hard") continue;
     if (source.size !== null && targetSize > source.size) continue;
-    if (!isAdjacent(source.shape, target)) continue;
+    if (!nextTo(source, target)) continue;
     const flanked = from.some(a => to.some(b => !segmentHits(source.shape, a, b)));
     if (!flanked) return Cover.Hard;
   }

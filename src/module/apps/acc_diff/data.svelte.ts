@@ -401,6 +401,15 @@ export class AccDiffHudData {
       starting = starting >= 0 ? [starting, 0] : [0, -starting];
     }
 
+    // Everest's Power Up: +1 Accuracy on all attacks, checks and saves for the rest of the scene
+    const roller = runtimeData instanceof LancerItem ? runtimeData.actor : runtimeData;
+    const poweredUp = (roller as LancerActor | null | undefined)?.effects?.some(
+      (e: any) => !e.disabled && e.getFlag?.(game.system.id, "corePower") === "hyperspec"
+    );
+    if (poweredUp) {
+      starting = [starting[0] + 1, starting[1]];
+    }
+
     for (const tag of tags || []) {
       switch (tag.lid) {
         case "tg_accurate":

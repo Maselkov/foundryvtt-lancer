@@ -7,6 +7,7 @@ import { LANCER } from "../config";
 import { AttackType, RangeType, WeaponType } from "../enums";
 import { checkForHit } from "../helpers/automation/targeting";
 import { LancerItem } from "../item/lancer-item";
+import type { DamageData } from "../models/bits/damage";
 import type { UUIDRef } from "../source-template";
 import type { SystemTemplates } from "../system-template";
 import { renderTemplateStep } from "./_render";
@@ -52,12 +53,16 @@ export type AttackFlag = {
   attackerUuid: string; // Attacker's UUID
   attackerItemUuid?: string; // Item UUID used for the attack, if applicable
   invade?: boolean;
+  /** Damage for an attack with no item to read it from (an NPC's Deployable Turret) */
+  damage?: DamageData[];
   targets: {
     uuid: string;
     setConditions?: Record<string, boolean>; // keys are statusEffect ids, values are boolean to indicate whether to apply or remove
     total: string;
     hit: boolean;
     crit: boolean;
+    /** Takes 1 structure damage instead of the attack's damage (Sniper's Mark) */
+    structure?: boolean;
   }[];
 };
 
@@ -82,6 +87,7 @@ export class BasicAttackFlow extends Flow<LancerFlowState.AttackRollData> {
     "setAttackTargets",
     "showAttackHUD",
     "rollAttacks",
+    "applyFeatureAttackRules",
     "applySelfHeat",
     "printAttackCard",
   ];
@@ -125,6 +131,7 @@ export class WeaponAttackFlow extends Flow<LancerFlowState.WeaponRollData> {
     "setAttackTargets",
     "showAttackHUD",
     "rollAttacks",
+    "applyFeatureAttackRules",
     "applySelfHeat",
     "updateItemAfterAction",
     "printAttackCard",
@@ -499,6 +506,7 @@ export async function printAttackCard(
       origin: state.actor.id!,
       attackerUuid: state.actor.uuid!,
       attackerItemUuid: state.item?.uuid,
+      ...((state.data as any).feature_damage ? { damage: (state.data as any).feature_damage } : {}),
       targets: state.data.hit_results.map(hr => {
         return {
           id: hr.target.document.id,
@@ -507,6 +515,7 @@ export async function printAttackCard(
           total: hr.total,
           hit: hr.hit,
           crit: hr.crit,
+          ...((hr as any).structure ? { structure: true } : {}),
         };
       }),
     },

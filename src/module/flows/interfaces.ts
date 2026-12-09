@@ -361,6 +361,8 @@ export namespace LancerFlowState {
     };
     reroll_data?: { structure: number };
     remStruct: number;
+    /** Structure damage dealt directly (Sniper's Mark), not from reaching 0 HP: HP is left alone */
+    direct?: boolean;
     // Status lid the rolled outcome inflicts, if any. Carried alongside desc rather than derived
     // from it later: desc is an i18n key until it is localized for the card, and the multiple-ones
     // branch localizes it early, so reading it back is not reliable.

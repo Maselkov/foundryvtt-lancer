@@ -67,6 +67,7 @@ export class StructureFlow extends Flow<LancerFlowState.PrimaryStructureRollData
       val: data?.val ?? -1,
       max: data?.max ?? -1,
       remStruct: data?.remStruct ?? 4,
+      direct: data?.direct ?? false,
     };
 
     super(uuid, initialData);
@@ -90,7 +91,7 @@ export async function preStructureRollChecks(
   }
 
   if (game.settings.get(game.system.id, LANCER.setting_automation).structure && !state.data?.reroll_data) {
-    if (actor.system.hp.value > 0) {
+    if (actor.system.hp.value > 0 && !state.data.direct) {
       ui.notifications!.info("Token has hp remaining. No need to roll structure.");
       return false;
     }
@@ -107,7 +108,10 @@ export async function preStructureRollChecks(
   if (!state.data?.reroll_data) {
     let hp = actor.system.hp;
     let structure = actor.system.structure;
-    if (hp.value < 1 && structure.value > 0) {
+    if (state.data.direct) {
+      if (structure.value <= 0) return false;
+      await actor.update({ "system.structure": structure.value - 1 });
+    } else if (hp.value < 1 && structure.value > 0) {
       await actor.update({
         "system.structure": structure.value - 1,
         "system.hp": hp.value + hp.max,

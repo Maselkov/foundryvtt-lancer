@@ -675,6 +675,8 @@ export async function rollDamageCallback(event: JQuery.ClickEvent) {
   }
   const hit_results: LancerFlowState.HitResult[] = [];
   for (const t of attackData.targets) {
+    // Sniper's Mark: this target takes 1 structure damage instead
+    if (t.structure) continue;
     const target = tokenDocFromUuidSync(t.uuid);
     if (!target || !target.object) {
       ui.notifications?.error("Invalid target for damage roll");
@@ -702,6 +704,7 @@ export async function rollDamageCallback(event: JQuery.ClickEvent) {
   if (attackData.invade) {
     damage.push({ type: DamageType.Heat, val: "2" });
   }
+  if (!item && attackData.damage) damage.push(...attackData.damage);
 
   // Start a damage flow, prepopulated with the attack data
   const flow = new DamageRollFlow(item ? item.uuid : attackData.attackerUuid, {

@@ -21,6 +21,8 @@ export class SystemFlow extends Flow<LancerFlowState.SystemUseData> {
     "checkItemDestroyed",
     "checkItemLimited",
     "checkItemCharged",
+    // Sniper's Mark, Engineer's Mark, Deployable Turret, Firebreak Shield
+    "npcFeatureUse",
     // TODO: check for targets and prompt for saves
     // "setSaveTargets",
     // "rollSaves",

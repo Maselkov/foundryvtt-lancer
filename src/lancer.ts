@@ -90,6 +90,8 @@ import { beginDismembermentDamageFlow } from "./module/flows/structure";
 import { isCheckOutcomeId, registerTableConditionHooks } from "./module/flows/table-conditions";
 import { beginMeltdownDamageFlow } from "./module/flows/meltdown";
 import { registerCoverBehavior } from "./module/canvas/cover";
+import { beginTurretAttack, registerNpcFeatureHooks } from "./module/flows/npc-features";
+import { registerCorePowerHooks } from "./module/flows/frame";
 import { registerCoverHover } from "./module/canvas/cover-hover";
 import {
   beginMineDamage,
@@ -171,6 +173,8 @@ Hooks.once("init", () => {
   registerCoverHover();
   registerMineBehavior();
   registerMineHooks();
+  registerNpcFeatureHooks();
+  registerCorePowerHooks();
   CONFIG.Actor.dataModels[EntryType.MECH] = MechModel;
   CONFIG.Actor.dataModels[EntryType.PILOT] = PilotModel;
   CONFIG.Actor.dataModels[EntryType.NPC] = NpcModel;
@@ -657,6 +661,15 @@ Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
         case "applyCondition":
           requestApplyCondition(element);
           break;
+        case "turretAttack":
+          beginTurretAttack(element.dataset.tokenUuid ?? "", element.dataset.targetUuid || undefined);
+          break;
+        case "directStructure": {
+          const actor = LancerActor.fromUuidSync(actorId ?? "", "Invalid actor ID on structure damage button.");
+          if (!actor.isOwner) return ui.notifications?.error(`You do not own ${actor.name}`);
+          actor.beginStructureFlow({ direct: true });
+          break;
+        }
         case "mineDamage":
           beginMineDamage(element.dataset.detonation ?? "");
           break;

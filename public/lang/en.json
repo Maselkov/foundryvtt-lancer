@@ -626,10 +626,52 @@
       "gruntSaved": "A Grunt that saves takes no damage.",
       "gruntHeat": "{name} is a Grunt: heat from another source destroys it."
     },
+    "npcFeatures": {
+      "notesTitle": "Features",
+      "notOwner": "You don't own {name}, so you can't do that to it.",
+      "otherScene": "That token isn't on the scene you're viewing.",
+      "snipersMark": {
+        "pickOne": "Target the one character to give the Sniper's Mark.",
+        "outOfRange": "The target is {range} spaces away: Sniper's Mark reaches Range 25.",
+        "effect": "Sniper's Mark ({name})",
+        "structure": "has the Sniper's Mark: takes 1 structure damage instead of the rifle's damage.",
+        "button": "Deal 1 Structure",
+        "ignoredCover": "has the Sniper's Mark but is in cover: takes damage normally.",
+        "ignoredProne": "has the Sniper's Mark but is Prone: takes damage normally."
+      },
+      "engineersMark": {
+        "effect": "Engineer's Mark"
+      },
+      "turret": {
+        "name": "Deployable Turret [{name}]",
+        "cantCreate": "Only a user who can create actors can set up the Engineer's turrets.",
+        "max": "The Engineer already has {max} turrets deployed.",
+        "cardTitle": "{name} :: DEPLOYABLE TURRETS",
+        "nearestNote": "Each turret attacks the nearest hostile character within Range {range}.",
+        "markedNote": "Engineer's Mark: each turret attacks a target of the Engineer's choice within range. Target it, then attack.",
+        "attackTarget": "Attack {name}",
+        "attackChosen": "Attack target",
+        "noTarget": "No hostile character within Range {range}",
+        "needTarget": "Target the character this turret attacks.",
+        "attackTitle": "DEPLOYABLE TURRET"
+      },
+      "firebreak": {
+        "placeHint": "Place {name}'s Firebreak Shield: click its first space, then click toward where it runs. Right click steps back, Escape skips it.",
+        "notAdjacent": "The Firebreak Shield needs at least one space adjacent to the Pyro. Shift-click to place it anyway.",
+        "notFree": "The Firebreak Shield goes in free spaces. Shift-click to place it anyway.",
+        "gridless": "Place the Firebreak Shield by hand on a gridless scene.",
+        "region": "Firebreak Shield ({name})",
+        "missed": "is behind a Firebreak Shield: rolled {roll} on 1d6, the attack misses.",
+        "through": "is behind a Firebreak Shield: rolled {roll} on 1d6, the attack goes through."
+      }
+    },
     "mines": {
       "behavior": {
         "FIELDS": {
-          "note": { "label": "Note", "hint": "This area is a planted mine's trigger: it is placed and removed with the mine." }
+          "note": {
+            "label": "Note",
+            "hint": "This area is a planted mine's trigger: it is placed and removed with the mine."
+          }
         }
       },
       "triggerArea": "{name} trigger",

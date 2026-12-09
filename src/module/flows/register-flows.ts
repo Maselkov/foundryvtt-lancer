@@ -10,6 +10,7 @@ import { CoreActiveFlow, registerCoreActiveSteps } from "./frame";
 import { FullRepairFlow, registerFullRepairSteps } from "./full-repair";
 import { registerItemUtilSteps } from "./item-utils";
 import { NPCRechargeFlow, registerNPCSteps } from "./npc";
+import { registerNpcFeatureSteps, TurretAttackFlow } from "./npc-features";
 import { OverchargeFlow, registerOverchargeSteps } from "./overcharge";
 import { OverheatFlow, registerOverheatSteps } from "./overheat";
 import { registerScanSteps, ScanFlow } from "./scan";
@@ -48,6 +49,7 @@ export function registerFlows() {
   flows.set(StructureFlow.name, StructureFlow);
   flows.set(SystemFlow.name, SystemFlow);
   flows.set(TalentFlow.name, TalentFlow);
+  flows.set(TurretAttackFlow.name, TurretAttackFlow);
 
   flowSteps.set("emptyStep", async (state: FlowState<any>) => !!state);
   registerTextSteps(flowSteps);
@@ -70,6 +72,7 @@ export function registerFlows() {
   registerBondPowerSteps(flowSteps);
   registerFullRepairSteps(flowSteps);
   registerNPCSteps(flowSteps);
+  registerNpcFeatureSteps(flowSteps);
   registerActionTrackSteps(flowSteps);
 
   Hooks.callAll("lancer.registerFlows", flowSteps, flows);

@@ -134,7 +134,7 @@ function isMineToken(token: TokenDocument | null | undefined): boolean {
 }
 
 /** Mechs, pilots and NPCs: what sets off mines and gets hit by them. Deployables don't. */
-function isCharacter(token: TokenDocument): boolean {
+export function isCharacter(token: TokenDocument): boolean {
   const actor = token.actor as LancerActor | null;
   return !!actor && (actor.is_mech() || actor.is_pilot() || actor.is_npc());
 }
@@ -464,7 +464,12 @@ export function registerMineHooks() {
 const detonating = new Set<string>();
 
 /** The characters a mine's blast reaches. */
-function affectedTokens(mine: TokenDocument, effect: MineEffect, trigger?: TokenDocument | null, chosen: TokenDocument[] = []) {
+function affectedTokens(
+  mine: TokenDocument,
+  effect: MineEffect,
+  trigger?: TokenDocument | null,
+  chosen: TokenDocument[] = []
+) {
   const scene = mine.parent as Scene;
   const characters = (scene.tokens.contents as TokenDocument[]).filter(t => t !== mine && isCharacter(t));
   const area = effect.area;
@@ -577,7 +582,12 @@ export async function detonateMine(
   }
 }
 
-async function postDetonationCard(data: DetonationData, effect: MineEffect, detail: string, speaker: LancerActor | null) {
+async function postDetonationCard(
+  data: DetonationData,
+  effect: MineEffect,
+  detail: string,
+  speaker: LancerActor | null
+) {
   const statName = data.save ? game.i18n.localize(`lancer.mines.stat.${data.save}`) : "";
   const rows = data.targets
     .map(t => {
@@ -733,7 +743,9 @@ export async function beginMineDamage(detonationId: string): Promise<void> {
     .filter(t => !(saved.get(t.actorUuid) && (effect.onSave === "none" || grunt(t))))
     .map(t => ({ t, token: (fromUuidSync(t.tokenUuid) as TokenDocument | null)?.object as Token | null }))
     .filter((x): x is { t: DetonationData["targets"][number]; token: Token } => !!x.token);
-  const half = caught.filter(x => effect.onSave === "half" && saved.get(x.t.actorUuid)).map(x => x.token.document.uuid!);
+  const half = caught
+    .filter(x => effect.onSave === "half" && saved.get(x.t.actorUuid))
+    .map(x => x.token.document.uuid!);
   console.log(`${lp} ${data.name} damage: ${half.length} of ${caught.length} take half`);
   const source = (fromUuidSync(data.sourceUuid) as LancerActor | null) ?? (caught[0]?.token.actor as LancerActor);
   if (!source) return;
@@ -759,7 +771,12 @@ export async function beginMineDamage(detonationId: string): Promise<void> {
  * Why a mine can't go at `position` (top-left, for the token `doc`), or null if it can: it needs a
  * free space, not adjacent to another mine (`extra` are mines being placed in the same go).
  */
-export function minePlacementProblem(doc: TokenDocument, position: Point, scene: Scene, extra: Point[] = []): string | null {
+export function minePlacementProblem(
+  doc: TokenDocument,
+  position: Point,
+  scene: Scene,
+  extra: Point[] = []
+): string | null {
   const grid = (scene as any).grid;
   if (grid.isGridless) return null;
   const cells = (doc as any).getOccupiedGridSpaceOffsets(position) as Offset[];

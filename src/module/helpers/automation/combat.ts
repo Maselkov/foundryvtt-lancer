@@ -6,11 +6,15 @@ import { ActionTrackFlow } from "../../flows/action-track";
 import { userOwnsActor } from "../../util/misc";
 import { meltdownTurnEnd, meltdownTurnStart } from "../../flows/meltdown";
 import { armMinesTurnEnd, smokeTurnEnd } from "../../flows/mines";
+import { npcFeaturesTurnEnd, npcFeaturesTurnStart } from "../../flows/npc-features";
 
 const lp = LANCER.log_prefix;
 
 export async function handleCombatUpdate(...[combat, changed]: Hooks.HookParameters<"updateCombat">) {
-  if (game.user?.isGM) {
+  // Only one client handles turn changes. With several GMs logged in (a second GM account, or a bot
+  // or bridge connected as GM), checking isGM ran everything once per GM: doubled turn cards, two
+  // burn checks, actions refreshed twice.
+  if (game.users?.activeGM?.isSelf) {
     if (!("turn" in changed) && changed.round !== 1) return;
     if (game.combats!.get(combat.id!)?.combatants.contents.length == 0) return;
 
@@ -43,6 +47,9 @@ function processStartTurn(actor: LancerActor) {
   // A reactor meltdown counts down the actor's turns
   meltdownTurnStart(actor);
 
+  // Firebreak Shields come down; Deployable Turrets get their attack card
+  npcFeaturesTurnStart(actor);
+
   // Refresh actions.
   modAction(actor, false);
 
@@ -67,6 +74,9 @@ function processEndTurn(actor: LancerActor) {
   // Mines planted this turn arm, and smoke from a mine this character set off last turn disperses
   armMinesTurnEnd(actor);
   smokeTurnEnd(actor);
+
+  // Engineer's Mark runs out; the Pyro raises its Firebreak Shield
+  npcFeaturesTurnEnd(actor);
 
   // Handle Burn
   if (actor.system.burn > 0) {
