@@ -94,6 +94,8 @@ import { beginTurretAttack, registerNpcFeatureHooks } from "./module/flows/npc-f
 import { beginCondemn, beginXerxesBolt, registerEmperorHooks } from "./module/flows/emperor";
 import { registerCorePowerHooks } from "./module/flows/frame";
 import { registerCoverHover } from "./module/canvas/cover-hover";
+import { registerDeploymentBehavior } from "./module/canvas/deployment";
+import { registerDeployPanel } from "./module/canvas/deploy-panel";
 import {
   beginMineDamage,
   beginMineSave,
@@ -172,6 +174,8 @@ Hooks.once("init", () => {
 
   registerCoverBehavior();
   registerCoverHover();
+  registerDeploymentBehavior();
+  registerDeployPanel();
   registerMineBehavior();
   registerMineHooks();
   registerNpcFeatureHooks();

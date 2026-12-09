@@ -1,5 +1,6 @@
 import { LancerActor } from "./actor/lancer-actor";
 import { handleDeployRequest } from "./flows/deploy";
+import { handleMechDeployRequest } from "./flows/deploy-mech";
 import { handleMineRequest } from "./flows/mines";
 import { handleApplyCondition } from "./flows/effect-actions";
 import { handleEmperorRequest } from "./flows/emperor";
@@ -26,6 +27,9 @@ export default function handleSocketMessage(msg: { action: string; data: any }) 
       break;
     case "deployTokens":
       handleDeployRequest(msg.data);
+      break;
+    case "deployMech":
+      handleMechDeployRequest(msg.data);
       break;
     case "mine":
       handleMineRequest(msg.data);
