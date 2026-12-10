@@ -16,6 +16,7 @@ declare module "fvtt-types/configuration" {
     Token: {
       lancer: {
         manual_token_size?: boolean | undefined;
+        manual_sight?: boolean | undefined;
       };
     };
   }
@@ -25,6 +26,12 @@ declare module "fvtt-types/configuration" {
  * Extend the base TokenDocument class to implement system-specific HP bar logic.
  */
 export class LancerTokenDocument extends TokenDocument {
+  /**
+   * Whether the prepared vision came from Sensors. Declared rather than initialized: data is
+   * prepared inside the base constructor, before field initializers would run.
+   */
+  declare _sensorSight: boolean | undefined;
+
   _initializeSource(
     data: TokenDocument.CreateData,
     options: foundry.abstract.DataModel.InitializeSourceOptions
@@ -48,8 +55,50 @@ export class LancerTokenDocument extends TokenDocument {
     return super._preCreate(data, options, user);
   }
 
+  /**
+   * How far the token sees, in scene distance units: its actor's Sensors. Null when the system
+   * leaves the token's vision alone (the automation is off, the token's vision is set by hand, or
+   * the actor has no Sensors).
+   */
+  sensorSightRange(): number | null {
+    const automation = game.settings.get(game.system.id, LANCER.setting_automation) as any;
+    if (!automation?.token_sight || this.getFlag(game.system.id, "manual_sight")) return null;
+    const sensors = (this.actor?.system as any)?.sensor_range;
+    if (typeof sensors !== "number" || !(sensors > 0)) return null;
+    return sensors * (this.parent?.grid.distance ?? 1);
+  }
+
+  /**
+   * Sensors set the token's vision: it sees out to that range from its edge, in light or dark,
+   * and no further. Foundry measures vision range from the token's edge, as Lancer does.
+   */
+  protected override _prepareDetectionModes(): void {
+    const range = this.sensorSightRange();
+    this._sensorSight = range !== null;
+    if (range !== null) {
+      this.sight.enabled = true;
+      this.sight.range = range;
+      (this.detectionModes as any).basicSight = { enabled: true, range };
+      (this.detectionModes as any).lightPerception = { enabled: true, range };
+    }
+    super._prepareDetectionModes();
+  }
+
+  /** Re-prepare the token and its vision source when its sensor-based vision is out of date. */
+  refreshSensorSight(): void {
+    const range = this.sensorSightRange();
+    const stale =
+      range === null
+        ? !!this._sensorSight
+        : !this._sensorSight || (this.detectionModes as any)?.basicSight?.range !== range;
+    if (!stale) return;
+    this.reset();
+    if (this.rendered) (this.object as any)?.initializeSources();
+  }
+
   _onRelatedUpdate(update: any, options: any) {
     super._onRelatedUpdate(update, options);
+    this.refreshSensorSight();
 
     if (
       game.settings.get(game.system.id, LANCER.setting_automation).token_size &&
@@ -108,27 +157,57 @@ export class LancerToken extends foundry.canvas.placeables.Token {
   }
 }
 
+/** Bring the vision of the tokens on every scene in line with the sensor-vision automation. */
+export function refreshTokenSight(): void {
+  for (const scene of game.scenes ?? []) {
+    for (const token of scene.tokens) (token as LancerTokenDocument).refreshSensorSight();
+  }
+}
+
 export function extendTokenConfig(app: foundry.applications.sheets.TokenConfig, html: HTMLElement) {
-  const { token_size } = game.settings.get(game.system.id, LANCER.setting_automation);
-  if (!token_size) return;
-  const manual = (<LancerTokenDocument>app.token).getFlag(game.system.id, "manual_token_size") ?? false;
+  const { token_size, token_sight } = game.settings.get(game.system.id, LANCER.setting_automation) as any;
+  const token = <LancerTokenDocument>app.token;
+  if (token_size) {
+    addManualLock(html, token, "manual_token_size", "lancer.tokenConfig.manual_token_size.hint", [
+      "input[name=width]",
+      "[name=height]",
+    ]);
+  }
+  if (token_sight) {
+    addManualLock(html, token, "manual_sight", "lancer.tokenConfig.manual_sight.hint", [
+      "[name='sight.enabled']",
+      "[name='sight.range']",
+    ]);
+  }
+}
+
+/**
+ * Put a lock checkbox before the label of the first of the given fields. While it is unticked the
+ * system sets those fields, so they are disabled.
+ */
+function addManualLock(
+  html: HTMLElement,
+  token: LancerTokenDocument,
+  flag: "manual_token_size" | "manual_sight",
+  hint: string,
+  selectors: string[]
+) {
+  const inputs = selectors.map(sel => html.querySelector<HTMLInputElement>(sel));
+  if (inputs.some(i => !i)) return;
+  const first = inputs[0]!;
+  const group = first.closest(".form-group");
+  if (!group || group.querySelector(`input[name="flags.${game.system.id}.${flag}"]`)) return;
+  const manual = token.getFlag(game.system.id, flag) ?? false;
 
   const lock = foundry.applications.fields.createCheckboxInput({
-    name: `flags.${game.system.id}.manual_token_size`,
-    dataset: { tooltip: "lancer.tokenConfig.manual_token_size.hint" },
+    name: `flags.${game.system.id}.${flag}`,
+    dataset: { tooltip: hint },
     classes: `lock icon ${game.system.id}`,
     value: manual,
   });
+  group.querySelector("label")?.before(lock);
 
-  const width = html.querySelector<HTMLInputElement>("input[name=width]");
-  const height = html.querySelector<HTMLInputElement>("[name=height]");
-  if (!width || !height) return;
-  width.closest(".form-group")?.querySelector("label")?.before(lock);
-
-  lock.addEventListener("change", ev => {
-    width.disabled = !(ev.currentTarget as HTMLInputElement).checked;
-    height.disabled = !(ev.currentTarget as HTMLInputElement).checked;
-  });
-  width.disabled = !manual;
-  height.disabled = !manual;
+  const setDisabled = (disabled: boolean) => inputs.forEach(i => (i!.disabled = disabled));
+  lock.addEventListener("change", ev => setDisabled(!(ev.currentTarget as HTMLInputElement).checked));
+  setDisabled(!manual);
 }

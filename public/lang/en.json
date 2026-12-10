@@ -254,6 +254,10 @@
       },
       "remaining": "{total} / {max} REMAINING"
     },
+    "sceneTokenVision": {
+      "name": "Token Vision on New Scenes",
+      "hint": "New scenes start with token vision and fog exploration on. When off (the default), new scenes start with both off. Either way it can be changed per scene in its configuration, and imported or duplicated scenes keep their own."
+    },
     "coverHover": {
       "name": "Show Cover on Hover",
       "hint": "Pointing at a cover region outlines it and labels it: H1, H2, ... for hard cover of that Size, S for soft cover. This setting is separate for each client."
@@ -472,7 +476,9 @@
       "npc_recharge": "NPC Recharge",
       "npc_recharge-desc": "Automatically roll to recharge NPC systems at the start of their turn.",
       "token_size": "Manage Token Sizes",
-      "token_size-desc": "Automatically force tokens sizes to match the associated actor's size stat."
+      "token_size-desc": "Automatically force tokens sizes to match the associated actor's size stat.",
+      "token_sight": "Sensors Set Token Vision",
+      "token_sight-desc": "Tokens see out to their actor's Sensors range, in light or darkness, and no further. Only matters on scenes with token vision on."
     },
     "actionTracker": {
       "menu-name": "Action Tracker",
@@ -625,6 +631,10 @@
       "manual_token_size": {
         "label": "Manual Token Sizing",
         "hint": "Bypass system automation for determining token size"
+      },
+      "manual_sight": {
+        "label": "Manual Vision",
+        "hint": "Set this token's vision by hand instead of from its Sensors"
       }
     },
     "movement": {

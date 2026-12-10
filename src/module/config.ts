@@ -61,6 +61,7 @@ export const LANCER = {
   setting_simple_fonts: "simpleFonts",
   setting_cover_hover: "coverHover",
   setting_popcorn: "popcornTurns",
+  setting_scene_token_vision: "sceneTokenVision",
   // setting_120: "warningFor120", // Old setting, currently unused.
   // setting_beta_warning: "warningForBeta", // Old setting, currently unused.
 } as const;
