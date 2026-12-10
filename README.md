@@ -12,16 +12,23 @@ A Foundry VTT system for the [Lancer RPG](https://massif-press.itch.io/corebook-
 ### Why it exists
 
 Upstream Lancer supports Foundry v13 only. Its v14 work is still in open draft pull requests, and several community
-v14 ports have stalled as separate forks. This fork collects the best of that work into one installable system, and
-keeps it working as Foundry v14 updates arrive.
+v14 ports have stalled as separate forks. This fork started by collecting the best of that work into one installable
+system. It has since grown into a system of its own: it keeps working as Foundry v14 updates arrive, and it adds the
+features and automation that real play at the table shows are missing.
 
 Goals, in order:
 
-1. **A working Lancer on Foundry v14.** Sheets, flows, automation, combat and COMP/CON import should behave as they do
-   upstream on v13.
-2. **Stay close to upstream.** Keep the changes as small as they can be, so that upstream fixes can be merged in, and
-   so that switching back is easy once upstream ships v14.
-3. **Agent-friendly helpers (planned).** Small, documented functions for building NPCs from class, template and tier,
+1. **A working Lancer on Foundry v14.** Sheets, flows, automation, combat and COMP/CON import should behave at least
+   as well as they do upstream on v13.
+2. **Automate more of the game.** New features are added as actual sessions reveal what gets in the way. So far this
+   includes cover from regions, deployables and mines placed and triggered on the map, structure and overheat
+   checks resolved in chat, NPC and frame feature automation, range warnings, movement colouring by Speed and Boost,
+   player-visible deployment zones and popcorn initiative prompts.
+3. **Stay mergeable with upstream where practical.** Upstream fixes should still be easy to bring in, so changes
+   to existing code are kept focused, and new features are added alongside it where they can be. This fork no longer
+   aims to be a minimal patch on upstream, though, and switching back once upstream ships v14 means losing the
+   additions.
+4. **Agent-friendly helpers (planned).** Small, documented functions for building NPCs from class, template and tier,
    and for assembling encounters. External tools such as MCP servers can then build Lancer content without guessing
    at the data model.
 
