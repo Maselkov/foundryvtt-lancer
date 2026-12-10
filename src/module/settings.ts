@@ -1,3 +1,4 @@
+import { renderPopcornHud } from "./combat/popcorn";
 import { ActionTrackerConfig } from "./apps/action-tracker-settings";
 import { AutomationConfig } from "./apps/automation-settings";
 import { StatusIconConfig } from "./apps/status-icon-config";
@@ -61,6 +62,16 @@ export const registerSettings = function () {
     config: true,
     type: Boolean,
     default: true,
+  });
+
+  game.settings.register(game.system.id, LANCER.setting_popcorn, {
+    name: "lancer.popcorn.setting.name",
+    hint: "lancer.popcorn.setting.hint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+    onChange: () => renderPopcornHud(),
   });
 
   game.settings.register(game.system.id, LANCER.setting_simple_fonts, {

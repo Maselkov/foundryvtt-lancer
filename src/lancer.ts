@@ -96,6 +96,7 @@ import { registerCorePowerHooks } from "./module/flows/frame";
 import { registerCoverHover } from "./module/canvas/cover-hover";
 import { registerDeploymentBehavior } from "./module/canvas/deployment";
 import { registerDeployPanel } from "./module/canvas/deploy-panel";
+import { registerPopcorn } from "./module/combat/popcorn";
 import {
   beginMineDamage,
   beginMineSave,
@@ -176,6 +177,7 @@ Hooks.once("init", () => {
   registerCoverHover();
   registerDeploymentBehavior();
   registerDeployPanel();
+  registerPopcorn();
   registerMineBehavior();
   registerMineHooks();
   registerNpcFeatureHooks();
