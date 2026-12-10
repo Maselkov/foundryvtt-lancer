@@ -6,8 +6,10 @@ import { ActionTrackFlow } from "../../flows/action-track";
 import { userOwnsActor } from "../../util/misc";
 import { meltdownTurnEnd, meltdownTurnStart } from "../../flows/meltdown";
 import { armMinesTurnEnd, smokeTurnEnd } from "../../flows/mines";
-import { npcFeaturesTurnEnd, npcFeaturesTurnStart } from "../../flows/npc-features";
+import { featuresTurnStartAny, npcFeaturesTurnEnd, npcFeaturesTurnStart } from "../../flows/npc-features";
 import { emperorTurnStart } from "../../flows/emperor";
+import { mechSystemsTurnStart } from "../../flows/mech-systems";
+import { hazardsRoundEnd } from "../../flows/hazards";
 
 const lp = LANCER.log_prefix;
 
@@ -16,6 +18,11 @@ export async function handleCombatUpdate(...[combat, changed]: Hooks.HookParamet
   // or bridge connected as GM), checking isGM ran everything once per GM: doubled turn cards, two
   // burn checks, actions refreshed twice.
   if (game.users?.activeGM?.isSelf) {
+    // A new round means the last one ended: hazards go off, end-of-round turrets fire
+    const prevRound = (combat.previous as any)?.round ?? 0;
+    if (typeof changed.round === "number" && changed.round > 1 && changed.round > prevRound) {
+      hazardsRoundEnd(combat.scene as Scene | null);
+    }
     if (!("turn" in changed) && changed.round !== 1) return;
     if (game.combats!.get(combat.id!)?.combatants.contents.length == 0) return;
 
@@ -51,8 +58,14 @@ function processStartTurn(actor: LancerActor) {
   // Firebreak Shields come down; Deployable Turrets get their attack card
   npcFeaturesTurnStart(actor);
 
+  // Starting next to a hostile Ultra's Repulsion Field
+  featuresTurnStartAny(actor);
+
   // An Emperor's condemnations run out
   emperorTurnStart(actor);
+
+  // A Projected Shield runs out
+  mechSystemsTurnStart(actor);
 
   // Refresh actions.
   modAction(actor, false);

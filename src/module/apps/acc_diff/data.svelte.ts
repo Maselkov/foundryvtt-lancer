@@ -1,4 +1,5 @@
 import type { AccDiffHudPlugin, AccDiffHudPluginData } from "./plugin";
+import { startingModifiers } from "./auto-modifiers";
 import { LancerActor } from "../../actor/lancer-actor";
 import { LancerItem } from "../../item/lancer-item";
 
@@ -203,7 +204,15 @@ export class AccDiffHudTarget extends AccDiffHudBase {
     };
   }
 
-  static fromParams(t: Token.Implementation): AccDiffHudTarget {
+  /**
+   * @param attack Who is attacking and how, when this is an attack: features (Defense Net, Crush
+   * Targeting...) then start the target at their accuracy and difficulty.
+   */
+  static fromParams(
+    t: Token.Implementation,
+    attack?: { attacker: LancerActor | null; tech: boolean; melee: boolean } | null
+  ): AccDiffHudTarget {
+    const auto = attack ? startingModifiers({ ...attack, target: t }) : { accuracy: 0, difficulty: 0 };
     let cover = Cover.None;
     if (t.actor?.statuses.has("cover_hard")) {
       cover = Cover.Hard;
@@ -215,8 +224,8 @@ export class AccDiffHudTarget extends AccDiffHudBase {
       // TODO: grit and flatBonus should be provided by base
       grit: 0,
       flatBonus: 0,
-      accuracy: 0,
-      difficulty: 0,
+      accuracy: auto.accuracy,
+      difficulty: auto.difficulty,
       cover,
       consumeLockOn: true,
       prone: t.actor?.system.statuses.prone || false,
@@ -287,6 +296,13 @@ export class AccDiffHudData {
     }
   }
 
+  /** Who is attacking and how, or null when this roll isn't an attack (a check or a save). */
+  get attackContext(): { attacker: LancerActor | null; tech: boolean; melee: boolean } | null {
+    const isAttack = this.weapon.tech || !!this.lancerItem?.is_weapon?.() || /attack/i.test(this.title ?? "");
+    if (!isAttack) return null;
+    return { attacker: this.lancerActor ?? null, tech: !!this.weapon.tech, melee: !!this.weapon.melee };
+  }
+
   replaceTargets(newTargets: string[]): AccDiffHudData {
     const oldTargets: { [key: string]: AccDiffHudTarget } = {};
     for (let target of this.targets) {
@@ -308,7 +324,7 @@ export class AccDiffHudData {
       const existingTarget = this.targets.find(t => t.targetUuid === target);
       // New target, add to array
       if (!existingTarget) {
-        this.targets.push(AccDiffHudTarget.fromParams(token));
+        this.targets.push(AccDiffHudTarget.fromParams(token, this.attackContext));
       } else {
         // Existing target, update state
         existingTarget.prone = token.actor?.system.statuses.prone || false;
@@ -439,11 +455,16 @@ export class AccDiffHudData {
       plugins: {} as { [k: string]: any },
     };
 
+    const attack =
+      weaponItem || isTech || /attack/i.test(title ?? "")
+        ? { attacker: (roller as LancerActor | null | undefined) ?? null, tech: weapon.tech, melee: weapon.melee }
+        : null;
     let obj: AccDiffHudDataParams = {
       title: title ? title : "Accuracy and Difficulty",
       weapon,
       base,
       targets: (targets || []).map(t => {
+        const auto = attack ? startingModifiers({ ...attack, target: t }) : { accuracy: 0, difficulty: 0 };
         let cover = Cover.None;
         if (t.actor?.statuses.has("cover_hard")) {
           cover = Cover.Hard;
@@ -454,8 +475,8 @@ export class AccDiffHudData {
           targetUuid: t.document.uuid!,
           grit: base.grit,
           flatBonus: base.flatBonus,
-          accuracy: 0,
-          difficulty: 0,
+          accuracy: auto.accuracy,
+          difficulty: auto.difficulty,
           cover,
           consumeLockOn: true,
           prone: t.actor?.system.statuses.prone || false,

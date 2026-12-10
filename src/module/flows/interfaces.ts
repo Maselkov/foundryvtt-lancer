@@ -195,6 +195,8 @@ export namespace LancerFlowState {
     use_hit_targets?: boolean;
     // Target token uuids that start with half damage (they passed a save)
     half_damage_targets?: string[];
+    // Target token uuids that resist all of this damage, and why (e.g. Siege Armor)
+    resist_all_targets?: Record<string, string>;
   }
 
   export interface BurnCheckData extends DamageRollData {

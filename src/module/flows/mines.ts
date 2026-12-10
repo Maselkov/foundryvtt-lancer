@@ -164,9 +164,9 @@ export function tokenDistance(a: TokenDocument, b: TokenDocument, aData: object 
 }
 
 /** The grid spaces within `range` of a token, the ones it stands in included. */
-function spacesAround(token: TokenDocument, range: number): Offset[] {
+function spacesAround(token: TokenDocument, range: number, at: object = {}): Offset[] {
   const grid = (token.parent as any).grid;
-  const occupied = (token as any).getOccupiedGridSpaceOffsets() as Offset[];
+  const occupied = (token as any).getOccupiedGridSpaceOffsets(at) as Offset[];
   const is = occupied.map(o => o.i);
   const js = occupied.map(o => o.j);
   const cells: Offset[] = [];
@@ -180,13 +180,13 @@ function spacesAround(token: TokenDocument, range: number): Offset[] {
 }
 
 /** A region shape covering everything within `range` spaces of the token. */
-function areaShape(token: TokenDocument, range: number): object {
+export function areaShape(token: TokenDocument, range: number, at: object = {}): object {
   const grid = (token.parent as any).grid;
   if (grid.isGridless) {
-    const c = (token as any).getCenterPoint() as Point;
+    const c = (token as any).getCenterPoint(at) as Point;
     return { type: "circle", x: c.x, y: c.y, radius: (range + (token.width ?? 1) / 2) * grid.size };
   }
-  return { type: "grid", offsets: spacesAround(token, range) };
+  return { type: "grid", offsets: spacesAround(token, range, at) };
 }
 
 // ===== Trigger regions =====
@@ -345,7 +345,7 @@ function deployerTokenOf(scene: Scene, ownerUuid: string): TokenDocument | null 
  * Out of combat, a deployer's mines that wait for it to step away arm once it's more than 1 space
  * from them. Active GM only.
  */
-async function armMinesOnLeave(token: TokenDocument): Promise<void> {
+async function armMinesOnLeave(token: TokenDocument, at: object = {}): Promise<void> {
   const scene = token.parent as Scene | null;
   const actor = token.actor as LancerActor | null;
   if (!scene || !actor || isMineToken(token)) return;
@@ -357,7 +357,7 @@ async function armMinesOnLeave(token: TokenDocument): Promise<void> {
         | undefined;
       if (!state?.armOnLeave || state.armed) return false;
       const deployer = t.getFlag(game.system.id as any, DEPLOYER_FLAG as any) as string | null;
-      return !!deployer && actorMatches(actor, deployer) && tokenDistance(t, token) > 1;
+      return !!deployer && actorMatches(actor, deployer) && tokenDistance(token, t, at) > 1;
     })
     .map(t => ({ _id: t.id, [`flags.${game.system.id}.${MINE_FLAG}`]: { armed: true, armOnLeave: false } }));
   if (!updates.length) return;
@@ -446,7 +446,11 @@ export function registerMineHooks() {
   Hooks.on("updateToken", (token: TokenDocument, changes: any) => {
     if (!game.users?.activeGM?.isSelf) return;
     if (!("x" in changes || "y" in changes)) return;
-    armMinesOnLeave(token);
+    // During a move the document can still report where it started: measure from where it's going
+    armMinesOnLeave(token, {
+      ...("x" in changes ? { x: changes.x } : {}),
+      ...("y" in changes ? { y: changes.y } : {}),
+    });
   });
   Hooks.on("deleteToken", (token: TokenDocument) => {
     if (!game.users?.activeGM?.isSelf) return;

@@ -92,12 +92,14 @@ export function damageTarget(
     burn: statuses.has("resistance_burn"),
     heat: statuses.has("resistance_heat"),
   };
+  // Why this target resists all of the damage (Siege Armor), if it does
+  const resistAllWhy = context.resist_all_targets?.[target.target.document.uuid] ?? null;
   const select = context.configurable
     ? `
           <select class="lancer-damage-apply-select" title="Select damage multiplier">
             <option value="2">2×</option>
-            <option value="1" selected>1×</option>
-            <option value="0.5">Resist</option>
+            <option value="1"${resistAllWhy ? "" : " selected"}>1×</option>
+            <option value="0.5"${resistAllWhy ? " selected" : ""}>Resist</option>
           </select>`
     : "";
 
@@ -137,6 +139,11 @@ export function damageTarget(
         `<span class="lancer-damage-tag" data-tooltip="Resist ${type.capitalize()}"><i class="mdi mdi-shield-half-full i--1"></i></span>`
       );
     }
+  }
+  if (resistAllWhy) {
+    damageTags.push(
+      `<span class="lancer-damage-tag" data-tooltip="${Handlebars.escapeExpression(resistAllWhy)}"><i class="mdi mdi-shield-half-full i--1"></i> ${Handlebars.escapeExpression(resistAllWhy)}</span>`
+    );
   }
   if (exposed) {
     damageTags.push(

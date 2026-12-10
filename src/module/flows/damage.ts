@@ -19,6 +19,8 @@ export type DamageFlag = {
   ap: boolean;
   paracausal: boolean;
   half_damage: boolean;
+  // Target token uuid -> why it resists all of this damage (e.g. Siege Armor)
+  resistAllTargets?: Record<string, string>;
 };
 
 export function registerDamageSteps(flowSteps: Map<string, Step<any, any> | Flow<any>>) {
@@ -42,6 +44,8 @@ export class DamageRollFlow extends Flow<LancerFlowState.DamageRollData> {
     "setDamageTags",
     // The Walk of Kings: melee attacks gain AP
     "applyEmperorDamageRules",
+    // Siege Armor: resists damage from attacks beyond Range 3
+    "applyFeatureDamageRules",
     "setDamageTargets",
     "showDamageHUD",
     "rollReliable",
@@ -75,6 +79,7 @@ export class DamageRollFlow extends Flow<LancerFlowState.DamageRollData> {
       targets: [],
       use_hit_targets: data?.use_hit_targets,
       half_damage_targets: data?.half_damage_targets,
+      resist_all_targets: data?.resist_all_targets,
     };
     super(uuid, initialData);
   }
@@ -561,6 +566,7 @@ async function printDamageCard(
     ap: state.data.ap,
     paracausal: state.data.paracausal,
     half_damage: state.data.half_damage,
+    resistAllTargets: state.data.resist_all_targets,
   };
   const flags = {
     damageData,
@@ -760,7 +766,8 @@ export async function applyDamage(event: JQuery.ClickEvent) {
     ui.notifications?.error("No target for damage application");
     return;
   }
-  let multiple: number = 1;
+  // A target that resists all of it (Siege Armor) defaults to Resist; the select can still override
+  let multiple: number = damageData.resistAllTargets?.[data.target] ? 0.5 : 1;
   const multipleSelect = buttonGroup.querySelector("select");
   if (multipleSelect) {
     multiple = parseFloat(multipleSelect.value);

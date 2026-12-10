@@ -25,6 +25,8 @@ export class SystemFlow extends Flow<LancerFlowState.SystemUseData> {
     "npcFeatureUse",
     // Dominion's Breadth, the Walk of Kings, Ayah of the Syzygy
     "emperorSystemUse",
+    // Type-3 Projected Shield
+    "mechSystemUse",
     // TODO: check for targets and prompt for saves
     // "setSaveTargets",
     // "rollSaves",
