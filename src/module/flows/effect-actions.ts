@@ -148,7 +148,12 @@ function saveTargetOf(actor: LancerActor): number {
   return Number.isFinite(n) && n > 0 ? n : 10;
 }
 
-export function buttonsFor(source: LancerActor, token: Token, effects: ParsedEffect[]): string {
+export function buttonsFor(
+  source: LancerActor | null,
+  token: Token,
+  effects: ParsedEffect[],
+  opts: { saveTarget?: number } = {}
+): string {
   const actor = token.actor as LancerActor | null;
   if (!actor) return "";
   const stats: Record<SaveStat, string> = {
@@ -165,7 +170,7 @@ export function buttonsFor(source: LancerActor, token: Token, effects: ParsedEff
         ...(e.custom ? { custom: e.custom } : {}),
       };
       if (e.save) {
-        const target = saveTargetOf(source);
+        const target = opts.saveTarget ?? (source ? saveTargetOf(source) : 10);
         const fails = e.statuses.length || e.custom ? ` → ${conditionLabel(condition)}` : "";
         return `<a class="flow-button lancer-button" data-flow-type="effectSave" data-actor-id="${actor.uuid}"
           data-check-type="${e.save}" data-save-target="${target}" data-condition="${attr(condition)}">

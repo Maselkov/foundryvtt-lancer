@@ -8,7 +8,16 @@ import { BasicAttackFlow } from "./attack";
 import { DEPLOYER_FLAG, changeDeployedTokens, pickDeployPositions } from "./deploy";
 import type { FlowState, Step, Flow } from "./flow";
 import type { LancerFlowState } from "./interfaces";
-import { isCharacter, tokenDistance } from "./mines";
+import { areaShape, isCharacter, tokenDistance } from "./mines";
+import {
+  attackModifiers,
+  registerAttackModifier,
+  type AttackContext,
+  type AutoModifier,
+} from "../apps/acc_diff/auto-modifiers";
+import { AppliedDamage } from "../actor/damage-calc";
+import { Damage } from "../models/bits/damage";
+import { buttonsFor } from "./effect-actions";
 import { nextTurnEndTiming } from "./table-conditions";
 
 const lp = LANCER.log_prefix;
@@ -27,7 +36,12 @@ export type FeatureKey =
   | "engineers_mark"
   | "deployable_turret"
   | "firebreak_shield"
-  | "anti_materiel_rifle";
+  | "anti_materiel_rifle"
+  | "siege_armor"
+  | "defense_net"
+  | "regenerative_shielding"
+  | "crush_targeting"
+  | "repulsion_field";
 
 function nameSlug(name: string | null | undefined): string {
   return (name ?? "")
@@ -56,7 +70,10 @@ function tierOf(actor: LancerActor | null | undefined): 1 | 2 | 3 {
 /** Whether `actor` is the actor `uuid` names, or an unlinked token of it. */
 function actorMatches(actor: LancerActor | null | undefined, uuid: string | null | undefined): boolean {
   if (!actor || !uuid) return false;
-  return actor.uuid === uuid || (actor.isToken && (actor.token as any)?.baseActor?.uuid === uuid);
+  if (actor.uuid === uuid || (actor.isToken && (actor.token as any)?.baseActor?.uuid === uuid)) return true;
+  // The other way round: `uuid` is an unlinked token of this (world) actor
+  const other = fromUuidSync(uuid) as LancerActor | null;
+  return !!other?.isToken && (other.token as any)?.baseActor?.uuid === actor.uuid;
 }
 
 function isDefeated(actor: LancerActor | null | undefined): boolean {
@@ -95,8 +112,10 @@ function card(title: string, body: string): string {
 /** Flag on a mark's ActiveEffect: which mark, and the uuid of the NPC that placed it. */
 export const MARK_FLAG = "npcMark";
 interface MarkFlag {
-  kind: "sniper" | "engineer";
+  kind: "sniper" | "engineer" | "crush" | "defenseNet";
   source: string;
+  /** CRUSH TARGETING: the uuid of the actor it was used on */
+  target?: string;
 }
 
 function markOf(effect: ActiveEffect): MarkFlag | null {
@@ -360,9 +379,37 @@ export class TurretAttackFlow extends BasicAttackFlow {
   ];
 }
 
+/**
+ * The attack bonus written in a deployable action's text ("ranged attack +1", "+2 vs ..."), or 0.
+ */
+function actionAttackBonus(action: any): number {
+  const text = `${action.terse ?? ""} ${String(action.detail ?? "").replace(/<[^>]+>/g, " ")}`;
+  const m = text.match(/(?:attack\s*\+|^\s*\+|\s\+)(\d+)/i);
+  return m ? Number(m[1]) : 0;
+}
+
 async function initTurretAttack(state: FlowState<LancerFlowState.AttackRollData>): Promise<boolean> {
   if (!state.data) throw new TypeError(`Attack flow state missing!`);
   const dep = state.actor;
+  // A deployable's own action (a homebrew turret that fires at the end of each round)
+  const actionIndex = (state.data as any).action_index as number | undefined;
+  const action = actionIndex !== undefined ? ((dep.system as any).actions ?? [])[actionIndex] : null;
+  if (action) {
+    state.data.title = (action.name || dep.name || "").toUpperCase();
+    state.data.attack_type = AttackType.Ranged;
+    state.data.grit = actionAttackBonus(action);
+    state.data.flat_bonus = 0;
+    (state.data as any).feature_damage = (action.damage ?? []).map((d: any) => ({ type: d.type, val: String(d.val) }));
+    state.data.acc_diff = AccDiffHudData.fromParams(
+      dep,
+      [],
+      `${state.data.title} attack`,
+      Array.from(game.user!.targets) as any,
+      state.data.grit,
+      0
+    );
+    return true;
+  }
   const owner = dep.is_deployable() && dep.system.owner?.id ? (fromUuidSync(dep.system.owner.id) as any) : null;
   const tier = tierOf(owner as LancerActor | null);
   state.data.title = game.i18n.localize("lancer.npcFeatures.turret.attackTitle");
@@ -382,7 +429,11 @@ async function initTurretAttack(state: FlowState<LancerFlowState.AttackRollData>
 }
 
 /** From a turret card's button: aim at the given target (or keep the current ones) and attack. */
-export async function beginTurretAttack(tokenUuid: string, targetUuid?: string): Promise<boolean> {
+export async function beginTurretAttack(
+  tokenUuid: string,
+  targetUuid?: string,
+  actionIndex?: number
+): Promise<boolean> {
   const turret = fromUuidSync(tokenUuid) as TokenDocument | null;
   const actor = turret?.actor as LancerActor | null;
   if (!turret || !actor) return false;
@@ -404,7 +455,9 @@ export async function beginTurretAttack(tokenUuid: string, targetUuid?: string):
     ui.notifications?.warn(game.i18n.localize("lancer.npcFeatures.turret.needTarget"));
     return false;
   }
-  return new TurretAttackFlow(actor).begin();
+  const flow = new TurretAttackFlow(actor);
+  if (actionIndex !== undefined && Number.isFinite(actionIndex)) (flow.state.data as any).action_index = actionIndex;
+  return flow.begin();
 }
 
 /**
@@ -603,6 +656,317 @@ export async function raiseFirebreak(pyro: LancerActor): Promise<boolean> {
   return true;
 }
 
+// ===== Crush Targeting =====
+
+/**
+ * CRUSH TARGETING: "A character within line of sight and Sensors gains +3 difficulty to attack
+ * against any character other than the Goliath until the start of the Goliath's next turn." Kept as
+ * an effect on the Goliath naming the character; it comes off at the start of the Goliath's turn.
+ */
+async function useCrushTargeting(goliath: LancerActor, item: LancerItem): Promise<boolean> {
+  const targets = Array.from(game.user?.targets ?? []) as Token[];
+  if (targets.length !== 1 || !targets[0].actor) {
+    ui.notifications?.warn(game.i18n.localize("lancer.npcFeatures.crushTargeting.pickOne"));
+    return false;
+  }
+  const target = targets[0];
+  const from = sceneToken(goliath);
+  const sensors = Number((goliath.system as { sensor_range?: number }).sensor_range) || 0;
+  if (from && sensors && from.document.parent === target.document.parent) {
+    const d = tokenDistance(from.document, target.document);
+    if (d > sensors)
+      ui.notifications?.warn(
+        game.i18n.format("lancer.npcFeatures.beyondSensors", { name: target.name ?? "", distance: String(d) })
+      );
+  }
+  await clearMarks(goliath, "crush");
+  await goliath.createEmbeddedDocuments("ActiveEffect", [
+    {
+      name: game.i18n.format("lancer.npcFeatures.crushTargeting.effect", { name: target.name ?? "" }),
+      img: "icons/svg/target.svg",
+      description: (item.system as { effect?: string }).effect ?? "",
+      showIcon: (CONST as any).ACTIVE_EFFECT_SHOW_ICON?.ALWAYS ?? 2,
+      flags: {
+        [game.system.id]: {
+          [MARK_FLAG]: { kind: "crush", source: goliath.uuid!, target: target.actor!.uuid! } satisfies MarkFlag,
+        },
+      },
+    } as any,
+  ]);
+  return true;
+}
+
+async function clearMarks(actor: LancerActor, kind: MarkFlag["kind"]): Promise<void> {
+  const ids = (actor.effects.contents as ActiveEffect[]).filter(e => markOf(e)?.kind === kind).map(e => e.id!);
+  if (ids.length) await actor.deleteEmbeddedDocuments("ActiveEffect", ids);
+}
+
+/** Characters on a scene, with the actors behind their tokens. */
+function sceneActors(scene: Scene | null | undefined): { token: TokenDocument; actor: LancerActor }[] {
+  return (((scene as any)?.tokens.contents ?? []) as TokenDocument[])
+    .filter(t => t.actor)
+    .map(t => ({ token: t, actor: t.actor as LancerActor }));
+}
+
+function crushModifier(ctx: AttackContext): AutoModifier | null {
+  if (!ctx.attacker) return null;
+  for (const { actor } of sceneActors(ctx.target.document.parent as Scene)) {
+    for (const e of actor.effects.contents as ActiveEffect[]) {
+      const mark = markOf(e);
+      if (mark?.kind !== "crush" || !mark.target) continue;
+      if (!(actorMatches(ctx.attacker, mark.target) || ctx.attacker.uuid === mark.target)) continue;
+      if (ctx.target.actor === actor) continue;
+      return {
+        difficulty: 3,
+        label: game.i18n.format("lancer.npcFeatures.crushTargeting.modifier", { name: actor.name ?? "" }),
+      };
+    }
+  }
+  return null;
+}
+
+// ===== Defense Net =====
+
+/** Flag on a Defense Net's region: the uuid of the Aegis. */
+export const DEFENSE_NET_FLAG = "defenseNet";
+const DEFENSE_NET_RADIUS = 3;
+/** The conditions the net (and Regenerative Shielding) makes allies immune to. */
+const NET_IMMUNE = ["impaired", "slow"];
+
+function netRegions(aegis: LancerActor): RegionDocument[] {
+  const out: RegionDocument[] = [];
+  for (const scene of game.scenes?.contents ?? []) {
+    for (const region of (scene as any).regions.contents as RegionDocument[]) {
+      const flag = region.getFlag(game.system.id as any, DEFENSE_NET_FLAG as any) as { actorUuid?: string } | undefined;
+      if (flag && (flag.actorUuid === aegis.uuid || actorMatches(aegis, flag.actorUuid))) out.push(region);
+    }
+  }
+  return out;
+}
+
+function hasNetUp(actor: LancerActor | null | undefined): boolean {
+  return !!actor && (actor.effects.contents as ActiveEffect[]).some(e => markOf(e)?.kind === "defenseNet");
+}
+
+/** The Aegis tokens on a scene with their Defense Net up. */
+function netTokens(scene: Scene | null | undefined): TokenDocument[] {
+  return sceneActors(scene)
+    .filter(({ actor }) => hasNetUp(actor) && !isDefeated(actor))
+    .map(({ token }) => token);
+}
+
+/** The Aegis tokens whose net covers this token: "a Burst 3 area" around the Aegis. */
+function netsCovering(token: TokenDocument, at: { x?: number; y?: number } = {}): TokenDocument[] {
+  return netTokens(token.parent as Scene).filter(
+    aegis => aegis !== token && tokenDistance(token, aegis, at) <= DEFENSE_NET_RADIUS
+  );
+}
+
+function sameSide(a: TokenDocument, b: TokenDocument): boolean {
+  return a.disposition === b.disposition;
+}
+
+/**
+ * DEFENSE NET: "The Aegis spreads a powerful, shimmering repulsion shield over a Burst 3 area. While
+ * active, the Aegis is Immobilized ... This effect lasts until the Aegis ends it as a protocol, or
+ * until the Aegis is Stunned, Jammed, or destroyed. Involuntary movement causes the shield to move
+ * with the Aegis." An Immobilized effect on the Aegis marks it up; a region shows the area.
+ */
+async function raiseDefenseNet(aegis: LancerActor, item: LancerItem): Promise<boolean> {
+  const token = sceneToken(aegis);
+  if (!token) {
+    ui.notifications?.warn(game.i18n.localize("lancer.npcFeatures.otherScene"));
+    return false;
+  }
+  if (aegis.statuses.has("stunned") || aegis.statuses.has("jammed")) {
+    ui.notifications?.warn(game.i18n.format("lancer.npcFeatures.defenseNet.cant", { name: aegis.name ?? "" }));
+    return false;
+  }
+  await lowerDefenseNet(aegis, { silent: true });
+  await aegis.createEmbeddedDocuments("ActiveEffect", [
+    {
+      name: game.i18n.localize("lancer.npcFeatures.defenseNet.effect"),
+      img: "icons/svg/shield.svg",
+      description: (item.system as { effect?: string }).effect ?? "",
+      statuses: ["immobilized"],
+      showIcon: (CONST as any).ACTIVE_EFFECT_SHOW_ICON?.ALWAYS ?? 2,
+      flags: { [game.system.id]: { [MARK_FLAG]: { kind: "defenseNet", source: aegis.uuid! } satisfies MarkFlag } },
+    } as any,
+  ]);
+  await drawNet(aegis, token.document);
+  // Allies already inside shed Impaired and Slowed
+  for (const other of sceneActors(token.document.parent as Scene)) {
+    if (sameSide(other.token, token.document) && tokenDistance(token.document, other.token) <= DEFENSE_NET_RADIUS)
+      await shedNetConditions(other.actor);
+  }
+  await ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor: aegis as any }),
+    content: card(
+      game.i18n.localize("lancer.npcFeatures.defenseNet.title"),
+      `<p>${game.i18n.localize("lancer.npcFeatures.defenseNet.up")}</p>
+      <a class="flow-button lancer-button" data-flow-type="lowerDefenseNet" data-actor-id="${aegis.uuid}">
+        <i class="mdi mdi-shield-off-outline i--3"></i> ${game.i18n.localize("lancer.npcFeatures.defenseNet.lower")}</a>`
+    ),
+  } as any);
+  return true;
+}
+
+/** Draw (or redraw, after the Aegis moves) the net's area. */
+async function drawNet(aegis: LancerActor, token: TokenDocument, at: { x?: number; y?: number } = {}): Promise<void> {
+  const scene = token.parent as Scene;
+  const shape = areaShape(token, DEFENSE_NET_RADIUS, at);
+  const existing = netRegions(aegis).find(r => r.parent === scene);
+  if (existing) {
+    await existing.update({ shapes: [shape] } as any);
+    return;
+  }
+  await scene.createEmbeddedDocuments("Region", [
+    {
+      name: game.i18n.format("lancer.npcFeatures.defenseNet.region", { name: aegis.name ?? "" }),
+      color: "#5ad1ff",
+      shapes: [shape],
+      flags: { [game.system.id]: { [DEFENSE_NET_FLAG]: { actorUuid: aegis.uuid } } },
+    },
+  ] as any);
+}
+
+export async function lowerDefenseNet(aegis: LancerActor, opts: { silent?: boolean } = {}): Promise<void> {
+  const wasUp = hasNetUp(aegis);
+  await clearMarks(aegis, "defenseNet");
+  for (const region of netRegions(aegis)) await region.delete();
+  if (wasUp && !opts.silent) {
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor: aegis as any }),
+      content: card(
+        game.i18n.localize("lancer.npcFeatures.defenseNet.title"),
+        `<p>${game.i18n.format("lancer.npcFeatures.defenseNet.down", { name: aegis.name ?? "" })}</p>`
+      ),
+    } as any);
+  }
+}
+
+/** Chat button: the Aegis ends its net as a protocol. */
+export async function beginLowerDefenseNet(element: HTMLElement): Promise<void> {
+  const aegis = fromUuidSync(element.dataset.actorId ?? "") as LancerActor | null;
+  if (!aegis) return;
+  if (!aegis.isOwner) {
+    ui.notifications?.error(game.i18n.format("lancer.npcFeatures.notOwner", { name: aegis.name ?? "" }));
+    return;
+  }
+  await lowerDefenseNet(aegis);
+}
+
+async function shedNetConditions(actor: LancerActor): Promise<void> {
+  if (!actor.isOwner) return;
+  for (const status of NET_IMMUNE) {
+    if (actor.statuses.has(status)) await actor.toggleStatusEffect(status, { active: false } as any);
+  }
+}
+
+/** "+2 Difficulty" on attacks against characters inside the net that come from outside it. */
+function netModifier(ctx: AttackContext): AutoModifier | null {
+  const target = ctx.target.document;
+  const attacker = ctx.attacker ? sceneToken(ctx.attacker)?.document : null;
+  for (const aegis of netsCovering(target)) {
+    if (attacker && attacker.parent === aegis.parent && tokenDistance(aegis, attacker) <= DEFENSE_NET_RADIUS) continue;
+    return {
+      difficulty: 2,
+      label: game.i18n.format("lancer.npcFeatures.defenseNet.modifier", { name: aegis.name ?? "" }),
+    };
+  }
+  return null;
+}
+
+/** Why `target` can't be critically hit by this attacker, or null if it can. */
+function critImmunity(attacker: Token | null, target: Token): string | null {
+  const actor = target.actor as LancerActor | null;
+  if (featureOf(actor, "regenerative_shielding"))
+    return game.i18n.localize("lancer.npcFeatures.regenerativeShielding.noCrit");
+  for (const aegis of netsCovering(target.document)) {
+    const a = attacker?.document;
+    if (a && a.parent === aegis.parent && tokenDistance(aegis, a) <= DEFENSE_NET_RADIUS) continue;
+    return game.i18n.localize("lancer.npcFeatures.defenseNet.noCrit");
+  }
+  return null;
+}
+
+/**
+ * Why this actor shrugs off a condition, or null: REGENERATIVE SHIELDING ("Immunity to Impaired and
+ * Slowed") and DEFENSE NET ("Allied characters within the affected area also gain Immunity to
+ * Impaired and Slowed").
+ */
+function conditionImmunity(actor: LancerActor, status: string): string | null {
+  if (!NET_IMMUNE.includes(status)) return null;
+  if (featureOf(actor, "regenerative_shielding"))
+    return game.i18n.localize("lancer.npcFeatures.regenerativeShielding.name");
+  const token = actor.token ?? (actor.getActiveTokens(false)[0] as Token | undefined)?.document;
+  if (!token) return null;
+  const covering = netsCovering(token as TokenDocument).filter(aegis => sameSide(aegis, token as TokenDocument));
+  return covering.length ? game.i18n.localize("lancer.npcFeatures.defenseNet.title") : null;
+}
+
+// ===== Repulsion Field =====
+
+/** Who has already taken a Repulsion Field hit this turn: `turn|ultra|victim`. */
+const repulsedThisTurn = new Set<string>();
+
+function turnKey(): string | null {
+  const combat = game.combat;
+  if (!combat?.started) return null;
+  return `${combat.id}:${combat.round}:${combat.turn}`;
+}
+
+/**
+ * REPULSION FIELD (Ultra): "When hostile characters start their turn adjacent to the Ultra or become
+ * adjacent to the Ultra for the first time on their turn, they take {2/4/6} Energy damage + 2 heat
+ * and must succeed on a Systems save or become Impaired until the end of their next turn."
+ * Checked for the character whose turn it is. A destroyed Repulsion Field does nothing (so a scene
+ * can switch it off by marking the system destroyed). Active GM only.
+ */
+async function checkRepulsion(victim: TokenDocument, at: { x?: number; y?: number } = {}): Promise<void> {
+  const key = turnKey();
+  const victimActor = victim.actor as LancerActor | null;
+  if (!key || !victimActor || !isCharacter(victim) || isDefeated(victimActor)) return;
+  for (const { token, actor } of sceneActors(victim.parent as Scene)) {
+    if (token === victim) continue;
+    const field = featureOf(actor, "repulsion_field");
+    if (!field || field.system.destroyed || isDefeated(actor)) continue;
+    if (!hostileTo(token, victim) || tokenDistance(victim, token, at) > 1) continue;
+    const once = `${key}|${actor.uuid}|${victimActor.uuid}`;
+    if (repulsedThisTurn.has(once)) continue;
+    repulsedThisTurn.add(once);
+    const amount = { 1: 2, 2: 4, 3: 6 }[tierOf(actor)];
+    await victimActor.damageCalc(
+      new AppliedDamage([
+        new Damage({ type: DamageType.Energy, val: String(amount) }),
+        new Damage({ type: DamageType.Heat, val: "2" }),
+      ]),
+      { source: actor.uuid }
+    );
+    const save = buttonsFor(actor, { actor: victimActor, document: victim, name: victim.name } as unknown as Token, [
+      { save: "sys", statuses: ["impaired"], untilNextTurnEnd: true },
+    ]);
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor: actor as any }),
+      content: card(
+        game.i18n.localize("lancer.npcFeatures.repulsionField.title"),
+        `<p>${game.i18n.format("lancer.npcFeatures.repulsionField.text", {
+          name: victim.name ?? "",
+          amount: String(amount),
+        })}</p>
+        <ul class="lancer-effect-targets"><li class="lancer-effect-target" data-uuid="${victim.uuid}"><b>${
+          victim.name
+        }</b> ${save}</li></ul>`
+      ),
+    } as any);
+  }
+}
+
+// ===== Attack modifiers =====
+
+registerAttackModifier(crushModifier);
+registerAttackModifier(netModifier);
+
 // ===== Flow steps =====
 
 /**
@@ -620,6 +984,8 @@ async function npcFeatureUse(state: FlowState<LancerFlowState.SystemUseData>): P
     await raiseFirebreak(actor);
     return true;
   }
+  if (isFeature(item, "crush_targeting")) return useCrushTargeting(actor, item);
+  if (isFeature(item, "defense_net")) return raiseDefenseNet(actor, item);
   return true;
 }
 
@@ -644,6 +1010,16 @@ async function applyFeatureAttackRules(
     const target = hr.target as unknown as Token;
     const targetActor = target.actor as LancerActor | null;
     if (!targetActor) continue;
+
+    // Defense Net, Regenerative Shielding: no critical hits
+    if (hr.crit) {
+      const why = critImmunity(attacker, target);
+      if (why) {
+        hr.crit = false;
+        hr.hit = true;
+        notes.push(`<li data-uuid="${target.document.uuid}"><b>${target.name}</b> ${why}</li>`);
+      }
+    }
 
     if (ranged && attacker && (hr.hit || hr.crit) && !targetActor.statuses.has("invisible")) {
       const shields = firebreakShieldsBetween(attacker, target);
@@ -684,6 +1060,17 @@ async function applyFeatureAttackRules(
       }
     }
   }
+  // Say why targets started with extra difficulty (Defense Net, Crush Targeting, Projected Shield)
+  for (const hr of state.data.hit_results) {
+    const target = hr.target as unknown as Token;
+    const mods = attackModifiers({
+      attacker: state.actor,
+      target,
+      tech: false,
+      melee: state.data.attack_type === AttackType.Melee,
+    });
+    for (const m of mods) notes.push(`<li data-uuid="${target.document.uuid}"><b>${target.name}</b> ${m.label}</li>`);
+  }
   if (notes.length) {
     (state.data as any).feature_notes = `<div class="card clipped lancer-effect-actions">
       <div class="lancer-mini-header">${game.i18n.localize("lancer.npcFeatures.notesTitle")}</div>
@@ -693,9 +1080,46 @@ async function applyFeatureAttackRules(
   return true;
 }
 
+/** Siege Armor's reach: attacks from further away than this are resisted. */
+const SIEGE_ARMOR_RANGE = 3;
+
+/**
+ * Damage flow step, before the HUD opens:
+ * - SIEGE ARMOR (Goliath, Bombard): "Resistance to all damage from attacks that originate beyond
+ *   range 3." Targets with it start at Resist on the damage card when the attacker is further away.
+ */
+async function applyFeatureDamageRules(state: FlowState<LancerFlowState.DamageRollData>): Promise<boolean> {
+  if (!state.data || !state.actor) return true;
+  const item = state.item as LancerItem | null;
+  const fromAttack = !!item?.is_weapon?.() || !!state.data.invade || state.data.hit_results.length > 0;
+  if (!fromAttack) return true;
+  const attacker = sceneToken(state.actor)?.document;
+  if (!attacker) return true;
+  const targets = new Map<string, TokenDocument>();
+  for (const hr of state.data.hit_results) {
+    const doc = (hr.target as unknown as Token)?.document;
+    if (doc?.uuid) targets.set(doc.uuid, doc);
+  }
+  if (!state.data.use_hit_targets) {
+    for (const t of game.user?.targets ?? []) if (t.document?.uuid) targets.set(t.document.uuid, t.document);
+  }
+  for (const [uuid, target] of targets) {
+    const feature = featureOf(target.actor as LancerActor | null, "siege_armor");
+    if (!feature || feature.system.destroyed) continue;
+    if (target.parent !== attacker.parent) continue;
+    if (tokenDistance(attacker, target) <= SIEGE_ARMOR_RANGE) continue;
+    state.data.resist_all_targets = {
+      ...(state.data.resist_all_targets ?? {}),
+      [uuid]: game.i18n.localize("lancer.npcFeatures.siegeArmor.tag"),
+    };
+  }
+  return true;
+}
+
 export function registerNpcFeatureSteps(flowSteps: Map<string, Step<any, any> | Flow<any>>) {
   flowSteps.set("npcFeatureUse", npcFeatureUse);
   flowSteps.set("applyFeatureAttackRules", applyFeatureAttackRules);
+  flowSteps.set("applyFeatureDamageRules", applyFeatureDamageRules);
   flowSteps.set("initTurretAttack", initTurretAttack);
 }
 
@@ -707,9 +1131,22 @@ export async function npcFeaturesTurnStart(actor: LancerActor): Promise<void> {
   try {
     await dropFirebreak(actor);
     await clearExpiredMarks(actor);
+    // Crush Targeting lasts "until the start of the Goliath's next turn"
+    await clearMarks(actor, "crush");
     await postTurretCard(actor);
   } catch (e) {
     console.error(`${lp} NPC feature turn start failed for ${actor.name}`, e);
+  }
+}
+
+/** Start of anyone's turn (active GM): a hostile Ultra's Repulsion Field, if they start next to it. */
+export async function featuresTurnStartAny(actor: LancerActor): Promise<void> {
+  if (!game.users?.activeGM?.isSelf) return;
+  try {
+    const token = sceneToken(actor)?.document;
+    if (token) await checkRepulsion(token);
+  } catch (e) {
+    console.error(`${lp} Feature turn start failed for ${actor.name}`, e);
   }
 }
 
@@ -725,12 +1162,40 @@ export async function npcFeaturesTurnEnd(actor: LancerActor): Promise<void> {
 }
 
 export function registerNpcFeatureHooks() {
-  // The Pyro moving drops its shield
   Hooks.on("updateToken", (token: TokenDocument, changes: any) => {
     if (!game.users?.activeGM?.isSelf) return;
     if (!("x" in changes || "y" in changes)) return;
     const actor = token.actor as LancerActor | null;
+    // Where it's going: during a move the document can still report where it started
+    const at = {
+      ...("x" in changes ? { x: changes.x } : {}),
+      ...("y" in changes ? { y: changes.y } : {}),
+    };
+    // The Pyro moving drops its shield
     if (actor?.is_npc() && firebreakRegions(actor).length) dropFirebreak(actor);
+    // "Involuntary movement causes the shield to move with the Aegis"
+    if (actor && hasNetUp(actor)) drawNet(actor, token, at);
+    // An ally moving into a Defense Net sheds Impaired and Slowed
+    if (actor && netsCovering(token, at).some(aegis => sameSide(aegis, token))) shedNetConditions(actor);
+    // Moving next to a hostile Ultra on your turn sets off its Repulsion Field
+    const current = game.combat?.combatant?.actor as LancerActor | null | undefined;
+    if (actor && current && (current === actor || current.uuid === actor.uuid)) checkRepulsion(token, at);
+  });
+  // Immunity to Impaired and Slowed: Regenerative Shielding, and allies inside a Defense Net
+  Hooks.on("preCreateActiveEffect", (effect: ActiveEffect) => {
+    const actor = effect.parent as LancerActor | null;
+    if (!actor?.statuses || !(effect as any).statuses?.size) return true;
+    const statuses = Array.from((effect as any).statuses as Set<string>);
+    const immune = statuses.map(st => [st, conditionImmunity(actor, st)] as const).filter(([, why]) => why);
+    if (!immune.length || immune.length < statuses.length) return true;
+    ui.notifications?.info(
+      game.i18n.format("lancer.npcFeatures.immune", {
+        name: actor.name ?? "",
+        status: immune.map(([st]) => game.i18n.localize(`lancer.statusIconsNames.${st}`)).join(", "),
+        why: immune[0][1]!,
+      })
+    );
+    return false;
   });
   // Stunned or destroyed: the Pyro's shield drops, the Engineer's turrets shut down
   const onStatus = (effect: ActiveEffect) => {
@@ -740,6 +1205,9 @@ export function registerNpcFeatureHooks() {
     const defeated = effect.statuses.has(CONFIG.specialStatusEffects.DEFEATED as string);
     if ((effect.statuses.has("stunned") || defeated) && firebreakRegions(actor).length) dropFirebreak(actor);
     if (defeated) disableTurrets(actor);
+    // "until the Aegis is Stunned, Jammed, or destroyed"
+    if ((effect.statuses.has("stunned") || effect.statuses.has("jammed") || defeated) && hasNetUp(actor))
+      lowerDefenseNet(actor);
   };
   Hooks.on("createActiveEffect", onStatus);
   Hooks.on("updateActor", (actor: LancerActor, changes: any) => {
@@ -748,6 +1216,7 @@ export function registerNpcFeatureHooks() {
     if (actor.system.structure.value <= 0) {
       dropFirebreak(actor);
       disableTurrets(actor);
+      if (hasNetUp(actor)) lowerDefenseNet(actor);
     }
   });
 }

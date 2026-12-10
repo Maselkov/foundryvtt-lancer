@@ -29,7 +29,8 @@
     "RegionBehavior": {
       "cover": "Lancer Cover",
       "deployment": "Lancer Deployment Zone",
-      "mine": "Lancer Mine"
+      "mine": "Lancer Mine",
+      "hazard": "Lancer Hazard"
     }
   },
   "lancer": {
@@ -672,8 +673,69 @@
       "gruntSaved": "A Grunt that saves takes no damage.",
       "gruntHeat": "{name} is a Grunt: heat from another source destroys it."
     },
+    "hazard": {
+      "behavior": {
+        "FIELDS": {
+          "save": {
+            "label": "Save",
+            "hint": "What characters in the area roll at the end of each round to avoid the damage. None: they just take it."
+          },
+          "saveTarget": { "label": "Save target", "hint": "The number the save has to reach." },
+          "damage": { "label": "Damage", "hint": "Taken on a failed save, rolled once per character (e.g. 2, 1d6)." },
+          "damageType": { "label": "Damage type" },
+          "ap": { "label": "Armor piercing" },
+          "text": {
+            "label": "Card text",
+            "hint": "What the chat card says happens. Leave blank for a description made from the settings."
+          }
+        }
+      },
+      "save": { "agi": "Agility", "hull": "Hull", "sys": "Systems", "eng": "Engineering", "none": "None" },
+      "damageLabel": "the hazard's damage",
+      "took": "took {damage}.",
+      "defaultSave": "End of the round: everyone in the area makes a {stat} save or takes {damage}.",
+      "defaultNoSave": "End of the round: everyone in the area takes {damage}.",
+      "roundEndTitle": "END OF ROUND",
+      "roundEndNote": "These deployables attack at the end of each round: the nearest hostile character in range."
+    },
+    "mechSystems": {
+      "projectedShield": {
+        "pickOne": "Target the one character to nominate with the Projected Shield.",
+        "effect": "Projected Shield → {name}",
+        "modifier": "+2 Difficulty: {name}'s Projected Shield."
+      }
+    },
     "npcFeatures": {
       "notesTitle": "Features",
+      "siegeArmor": {
+        "tag": "Siege Armor: attacked from beyond Range 3"
+      },
+      "beyondSensors": "{name} is {distance} spaces away, beyond Sensors.",
+      "immune": "{name} is immune to {status} ({why}).",
+      "crushTargeting": {
+        "pickOne": "Target the one character to use Crush Targeting on.",
+        "effect": "Crush Targeting → {name}",
+        "modifier": "+3 Difficulty: Crush Targeting ({name}) means attacking anyone else is harder."
+      },
+      "defenseNet": {
+        "title": "DEFENSE NET",
+        "effect": "Defense Net (Immobilized)",
+        "region": "Defense Net ({name})",
+        "cant": "{name} can't raise the Defense Net while Stunned or Jammed.",
+        "up": "Burst 3 repulsion shield. Attacks on characters inside it from outside get +2 Difficulty and can't crit. Allies inside are immune to Impaired and Slowed. The Aegis is Immobilized until the net drops.",
+        "lower": "Lower the Defense Net",
+        "down": "{name}'s Defense Net is down.",
+        "modifier": "+2 Difficulty: inside {name}'s Defense Net, attacked from outside.",
+        "noCrit": "is inside a Defense Net: the critical hit is a normal hit."
+      },
+      "regenerativeShielding": {
+        "name": "Regenerative Shielding",
+        "noCrit": "has Regenerative Shielding: the critical hit is a normal hit."
+      },
+      "repulsionField": {
+        "title": "REPULSION FIELD",
+        "text": "{name} is next to the Repulsion Field: {amount} Energy damage and 2 heat applied. Systems save or Impaired until the end of their next turn."
+      },
       "notOwner": "You don't own {name}, so you can't do that to it.",
       "otherScene": "That token isn't on the scene you're viewing.",
       "snipersMark": {

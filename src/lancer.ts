@@ -90,7 +90,8 @@ import { beginDismembermentDamageFlow } from "./module/flows/structure";
 import { isCheckOutcomeId, registerTableConditionHooks } from "./module/flows/table-conditions";
 import { beginMeltdownDamageFlow } from "./module/flows/meltdown";
 import { registerCoverBehavior } from "./module/canvas/cover";
-import { beginTurretAttack, registerNpcFeatureHooks } from "./module/flows/npc-features";
+import { registerHazardBehavior } from "./module/flows/hazards";
+import { beginLowerDefenseNet, beginTurretAttack, registerNpcFeatureHooks } from "./module/flows/npc-features";
 import { beginCondemn, beginXerxesBolt, registerEmperorHooks } from "./module/flows/emperor";
 import { registerCorePowerHooks } from "./module/flows/frame";
 import { registerCoverHover } from "./module/canvas/cover-hover";
@@ -179,6 +180,7 @@ Hooks.once("init", () => {
   registerDeployPanel();
   registerPopcorn();
   registerMineBehavior();
+  registerHazardBehavior();
   registerMineHooks();
   registerNpcFeatureHooks();
   registerEmperorHooks();
@@ -678,8 +680,15 @@ Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
         case "xerxesBolt":
           beginXerxesBolt(element);
           break;
+        case "lowerDefenseNet":
+          beginLowerDefenseNet(element);
+          break;
         case "turretAttack":
-          beginTurretAttack(element.dataset.tokenUuid ?? "", element.dataset.targetUuid || undefined);
+          beginTurretAttack(
+            element.dataset.tokenUuid ?? "",
+            element.dataset.targetUuid || undefined,
+            element.dataset.actionIndex !== undefined ? Number(element.dataset.actionIndex) : undefined
+          );
           break;
         case "directStructure": {
           const actor = LancerActor.fromUuidSync(actorId ?? "", "Invalid actor ID on structure damage button.");
