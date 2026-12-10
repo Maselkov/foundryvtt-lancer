@@ -126,10 +126,11 @@ export class LancerCombatTracker extends foundry.applications.sidebar.tabs.Comba
       {
         label: "LANCERINITIATIVE.UndoActivation",
         icon: '<i class="fas fa-undo"></i>',
+        // previousTurn ends the turn and refunds it in one go, so it isn't taken for an ended turn
         onClick: (_event: Event, li: HTMLElement) =>
-          this.viewed
-            ?.deactivateCombatant(li.dataset.combatantId!)
-            .then(() => getCombatant(li)?.modifyCurrentActivations(1)),
+          this.viewed?.combatant?.id === li.dataset.combatantId
+            ? this.viewed?.previousTurn()
+            : getCombatant(li)?.modifyCurrentActivations(1),
       },
     ];
     // Lancer has no initiative rolls, so hide core's reroll entry

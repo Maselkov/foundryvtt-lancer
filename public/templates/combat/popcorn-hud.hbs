@@ -1,0 +1,57 @@
+<div class="lancer-popcorn__wrap">
+  {{#if turn}}
+    <div class="lancer-popcorn__card lancer-popcorn__turn {{#if spent}}is-spent{{/if}}">
+      <img class="lancer-popcorn__portrait" src="{{turn.img}}" alt="">
+      <div class="lancer-popcorn__body">
+        <div class="lancer-popcorn__title">
+          {{#if forMe}}{{localize "lancer.popcorn.yourTurn"}}{{else}}{{localize "lancer.popcorn.gmTurn"}}{{/if}}
+        </div>
+        <div class="lancer-popcorn__name">{{turn.name}}</div>
+        {{#if turn.actions}}
+          <div class="lancer-popcorn__actions">
+            {{#each turn.actions}}
+              <button
+                type="button"
+                class="lancer-popcorn__pip {{#if on}}is-on{{/if}}"
+                data-action="toggleAction"
+                data-type="{{type}}"
+                data-tooltip="{{label}}"
+                {{#unless ../canToggle}}disabled{{/unless}}
+              >
+                <i class="{{icon}}"></i>
+              </button>
+            {{/each}}
+          </div>
+        {{/if}}
+      </div>
+      <button
+        type="button"
+        class="lancer-popcorn__end"
+        data-action="endTurn"
+        {{#if spent}}data-tooltip="{{localize 'lancer.popcorn.spent'}}"
+        {{/if}}
+      >
+        <i class="fas fa-forward-step"></i>
+        {{localize "lancer.popcorn.endTurn"}}
+      </button>
+    </div>
+    {{else if choices}}
+    <div class="lancer-popcorn__card lancer-popcorn__choose {{#if forMe}}is-mine{{/if}}">
+      <div class="lancer-popcorn__title">{{title}}</div>
+      <div class="lancer-popcorn__hint">{{hint}}</div>
+      <div class="lancer-popcorn__choices">
+        {{#each choices}}
+          <button
+            type="button"
+            class="lancer-popcorn__choice"
+            data-action="{{../choiceAction}}"
+            data-combatant-id="{{id}}"
+          >
+            <img src="{{img}}" alt="">
+            <span>{{name}}</span>
+          </button>
+        {{/each}}
+      </div>
+    </div>
+  {{/if}}
+</div>

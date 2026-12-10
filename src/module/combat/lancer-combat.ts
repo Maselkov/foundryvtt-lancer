@@ -1,3 +1,5 @@
+import { onPopcornTurnChange } from "./popcorn";
+
 /**
  * Overrides and extends the Combat class to use an activation model instead of
  * the standard ordered list of turns. {@link LancerCombat#activateCombatant}
@@ -27,11 +29,28 @@ export class LancerCombat<SubType extends Combat.SubType = Combat.SubType> exten
    * stopped or started acting.
    */
   async _manageTurnEvents() {
+    const options = this.#updateOptions;
     // Avoid the Foundry bug where this is called on create, before this.previous is set.
     if (!this.previous || !this.started) return;
     const { current, previous } = this;
-    if (game.user?.isActiveGM) await this._lancerTriggerTurnEvents(current, previous);
+    if (game.user?.isActiveGM) {
+      await this._lancerTriggerTurnEvents(current, previous);
+      await onPopcornTurnChange(this, previous, current, options);
+    }
     Hooks.callAll("combatTurnChange", this, previous, current);
+  }
+
+  /** The options of the update being handled, for {@link LancerCombat#_manageTurnEvents} */
+  #updateOptions: { lancerPopcorn?: string } = {};
+
+  protected override _onUpdate(...args: Parameters<Combat["_onUpdate"]>): void {
+    // Core calls _manageTurnEvents from inside _onUpdate, which reads the options synchronously
+    this.#updateOptions = (args[1] as any) ?? {};
+    try {
+      super._onUpdate(...args);
+    } finally {
+      this.#updateOptions = {};
+    }
   }
 
   protected async _lancerTriggerTurnEvents(current: Combat.HistoryData, previous: Combat.HistoryData) {
@@ -156,7 +175,8 @@ export class LancerCombat<SubType extends Combat.SubType = Combat.SubType> exten
   override async previousTurn() {
     if (this.turn === null) return this;
     const updateData = { turn: null };
-    const updateOptions = { worldTime: { delta: -CONFIG.time.turnTime }, direction: -1 };
+    // Tell the popcorn prompts this turn was taken back, not ended
+    const updateOptions = { worldTime: { delta: -CONFIG.time.turnTime }, direction: -1, lancerPopcorn: "undo" };
     await this.combatant?.modifyCurrentActivations(1);
     Hooks.callAll("combatTurn", this, updateData, updateOptions);
     await this.update(updateData, updateOptions as any);

@@ -257,6 +257,33 @@
       "name": "Show Cover on Hover",
       "hint": "Pointing at a cover region outlines it and labels it: H1, H2, ... for hard cover of that Size, S for soft cover. This setting is separate for each client."
     },
+    "popcorn": {
+      "setting": {
+        "name": "Popcorn Turn Prompts",
+        "hint": "When a hostile turn ends, the player whose character acted last picks the next allied character. If nobody can pick, every player with a character left to act is asked to take a turn. The acting character's owner gets a panel with an End Turn button. A player's click to act during someone else's turn asks the GM."
+      },
+      "yourTurn": "YOUR TURN",
+      "gmTurn": "ACTING",
+      "endTurn": "END TURN",
+      "spent": "Actions spent",
+      "nominate": {
+        "title": "WHO ACTS NEXT?",
+        "hint": "{name} acted last. Pick the next allied character.",
+        "gmHint": "{name} acted last and picks the next allied character.",
+        "gmWaiting": "Waiting for {user} to pick who acts after {name}. You can pick for them."
+      },
+      "claim": {
+        "title": "YOUR SIDE IS UP",
+        "hint": "Take a turn as:",
+        "gmHint": "Waiting for a player to take a turn. You can pick for them."
+      },
+      "request": {
+        "title": "Turn Request",
+        "content": "{user} wants to act with <strong>{name}</strong> now.",
+        "sent": "Asked the GM to let you act."
+      },
+      "noGM": "No GM is connected to start that turn."
+    },
     "floatingDamageNumbers": {
       "name": "Floating Damage Numbers",
       "hint": "Enable floating damage numbers for changes to stats, including applying damage rolls. This setting is separate for each client."
@@ -629,7 +656,10 @@
     "mines": {
       "behavior": {
         "FIELDS": {
-          "note": { "label": "Note", "hint": "This area is a planted mine's trigger: it is placed and removed with the mine." }
+          "note": {
+            "label": "Note",
+            "hint": "This area is a planted mine's trigger: it is placed and removed with the mine."
+          }
         }
       },
       "triggerArea": "{name} trigger",

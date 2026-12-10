@@ -1,6 +1,7 @@
 import { LancerActor } from "./actor/lancer-actor";
 import { handleDeployRequest } from "./flows/deploy";
 import { handleMineRequest } from "./flows/mines";
+import { handlePopcornSocket } from "./combat/popcorn";
 import { handleApplyCondition } from "./flows/effect-actions";
 import { tokenScrollText, type TokenScrollTextOptions, userOwnsActor } from "./util/misc";
 
@@ -28,6 +29,9 @@ export default function handleSocketMessage(msg: { action: string; data: any }) 
       break;
     case "mine":
       handleMineRequest(msg.data);
+      break;
+    case "popcorn":
+      handlePopcornSocket(msg.data);
       break;
     case "applyCondition":
       handleApplyCondition(msg.data);
