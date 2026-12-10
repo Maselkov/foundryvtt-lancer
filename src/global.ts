@@ -145,6 +145,7 @@ declare module "fvtt-types/configuration" {
     "lancer.automationOptions": typeof AutomationOptions;
     "lancer.automationSwitch": boolean;
     "lancer.scanOutputs": string;
+    "lancer.sceneTokenVision": boolean;
     "lancer.combat-tracker-appearance": typeof CombatTrackerAppearance;
     "lancer.combat-tracker-sort": boolean;
     "lancer.combatTrackerConfig": { sortTracker: boolean } | ClientSettings.Values["lancer.combatTrackerConfig"];

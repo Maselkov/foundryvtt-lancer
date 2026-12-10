@@ -555,8 +555,11 @@ Hooks.on("renderSettings", async (app, html) => {
 });
 Hooks.on("renderCombatTrackerConfig", extendCombatTrackerConfig);
 
-// Disable token vision and fog exploration by default in scene config
-Hooks.on("preCreateScene", scene => {
+// New scenes start with token vision (and fog exploration) off unless the world setting turns it on.
+// A scene whose creation data says either way, such as an import or a duplicate, keeps its own.
+Hooks.on("preCreateScene", (scene, data: any) => {
+  if (game.settings.get(game.system.id, LANCER.setting_scene_token_vision)) return;
+  if (data?.tokenVision !== undefined) return;
   // v14 replaced the fog.exploration boolean with fog.mode; fall back if the constant is absent
   const fogModes = (CONST as any).FOG_EXPLORATION_MODES;
   scene.updateSource(

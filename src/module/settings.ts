@@ -7,6 +7,7 @@ import { setAppearance } from "./combat/lancer-combat-tracker";
 import { LANCER } from "./config";
 import { LancerActiveEffect } from "./effects/lancer-active-effect";
 import { applyTheme, applySimpleFonts } from "./themes";
+import { refreshTokenSight } from "./token";
 import fields = foundry.data.fields;
 
 export const registerSettings = function () {
@@ -72,6 +73,15 @@ export const registerSettings = function () {
     type: Boolean,
     default: true,
     onChange: () => renderPopcornHud(),
+  });
+
+  game.settings.register(game.system.id, LANCER.setting_scene_token_vision, {
+    name: "lancer.sceneTokenVision.name",
+    hint: "lancer.sceneTokenVision.hint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false,
   });
 
   game.settings.register(game.system.id, LANCER.setting_simple_fonts, {
@@ -168,6 +178,7 @@ export const registerSettings = function () {
     config: false,
     type: AutomationOptions,
     default: new AutomationOptions(),
+    onChange: () => refreshTokenSight(),
   });
 
   game.settings.register(game.system.id, LANCER.setting_scan_outputs, {
@@ -285,6 +296,11 @@ interface AutomationOptionsSchema extends foundry.data.fields.DataSchema {
    * @defaultValue `true`
    */
   token_size: fields.BooleanField<{ initial: true }>;
+  /**
+   * Give tokens vision out to their actor's Sensors
+   * @defaultValue `true`
+   */
+  token_sight: fields.BooleanField<{ initial: true }>;
 }
 
 /**
@@ -341,6 +357,12 @@ export class AutomationOptions extends foundry.abstract.DataModel<AutomationOpti
         initial: true,
         label: "lancer.automation.token_size",
         hint: "lancer.automation.token_size-desc",
+      }),
+      token_sight: new fields.BooleanField({
+        required: true,
+        initial: true,
+        label: "lancer.automation.token_sight",
+        hint: "lancer.automation.token_sight-desc",
       }),
     };
   }
