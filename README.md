@@ -32,6 +32,14 @@ Goals, in order:
    and for assembling encounters. External tools such as MCP servers can then build Lancer content without guessing
    at the data model.
 
+### Related tools
+
+- [foundryvtt-mcp](https://github.com/Maselkov/foundryvtt-mcp) (fork of
+  [G33ks/foundryvtt-mcp](https://github.com/G33ks/foundryvtt-mcp)): an MCP server that lets an AI assistant such as
+  Claude read and run a Foundry world, verified on v14. It is not Lancer-specific, but it is the MCP server the
+  planned agent helpers above are meant for. Releases are on the
+  [fork's releases page](https://github.com/Maselkov/foundryvtt-mcp/releases).
+
 ### Status
 
 Early. It targets Foundry v14 only (minimum and verified 14, tested on 14.370). An automated smoke suite, run locally
@@ -62,12 +70,12 @@ Foundry system browser on a v13 server.
 
 Lancer modules made for v13 may not work on v14. These are tested on Foundry 14.370 with this fork by the smoke suite:
 
-| Module                                                                             | Version | Install from                                                                                       | Notes                                                                                                                                                        |
-| ---------------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [Lancer Alternative Sheets](https://github.com/annoyedb/lancer-alternative-sheets) | 1.5.7   | Upstream, unchanged                                                                                | Works as is. Foundry shows a compatibility warning because it is marked verified for v13 only.                                                               |
-| [Lancer Weapon FX](https://github.com/Maselkov/lancer-weapon-fx)                   | 2.4.0   | [This v14 fork](https://github.com/Maselkov/lancer-weapon-fx/releases/latest/download/module.json) | Fixes a crash when the acting token is not on the map, the broken _Import Custom Effects_ dialog, and v14 deprecations. Needs Sequencer, socketlib and JB2A. |
-| [Sequencer](https://github.com/fantasycalendar/FoundryVTT-Sequencer)               | 4.3.1   | Upstream                                                                                           | Verified for v14 by its author.                                                                                                                              |
-| [socketlib](https://github.com/farling42/foundryvtt-socketlib)                     | 1.1.4   | Upstream                                                                                           | Verified for v14 by its author.                                                                                                                              |
+| Module                                                                             | Version     | Install from                                                                                                | Notes                                                                                                                                                                                                                |
+| ---------------------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Lancer Alternative Sheets](https://github.com/annoyedb/lancer-alternative-sheets) | 1.5.7-v14.1 | [This v14 fork](https://github.com/Maselkov/lancer-alternative-sheets/releases/latest/download/module.json) | Upstream 1.5.7 unchanged, with the manifest marked verified for v14 so Foundry shows no compatibility warning.                                                                                                       |
+| [Lancer Weapon FX](https://github.com/Z3nner/lancer-weapon-fx)                     | 2.4.1       | [This v14 fork](https://github.com/Maselkov/lancer-weapon-fx/releases/latest/download/module.json)          | Fixes a crash when the acting token is not on the map, the broken _Import Custom Effects_ dialog, effects blocked as unapproved macros on Foundry 14.371, and v14 deprecations. Needs Sequencer, socketlib and JB2A. |
+| [Sequencer](https://github.com/fantasycalendar/FoundryVTT-Sequencer)               | 4.3.1       | Upstream                                                                                                    | Verified for v14 by its author.                                                                                                                                                                                      |
+| [socketlib](https://github.com/farling42/foundryvtt-socketlib)                     | 1.1.4       | Upstream                                                                                                    | Verified for v14 by its author.                                                                                                                                                                                      |
 
 Weapon FX's effects were tested without the JB2A asset pack, so the tests confirm the effects trigger, not how they
 look.
