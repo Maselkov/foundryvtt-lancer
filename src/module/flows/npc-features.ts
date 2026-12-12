@@ -17,7 +17,7 @@ import {
 } from "../apps/acc_diff/auto-modifiers";
 import { AppliedDamage } from "../actor/damage-calc";
 import { Damage } from "../models/bits/damage";
-import { buttonsFor } from "./effect-actions";
+import { buttonsFor, endWhileGrappled } from "./effect-actions";
 import { nextTurnEndTiming } from "./table-conditions";
 
 const lp = LANCER.log_prefix;
@@ -1175,6 +1175,12 @@ export function registerNpcFeatureHooks() {
       lowerDefenseNet(actor);
   };
   Hooks.on("createActiveEffect", onStatus);
+  // "Jammed until they are no longer grappled": the grapple ending ends it
+  Hooks.on("deleteActiveEffect", (effect: ActiveEffect) => {
+    if (!game.users?.activeGM?.isSelf || !effect.statuses?.has("grappled")) return;
+    const actor = effect.parent as LancerActor | null;
+    if (actor?.statuses) endWhileGrappled(actor);
+  });
   Hooks.on("updateActor", (actor: LancerActor, changes: any) => {
     if (!game.users?.activeGM?.isSelf || !actor.is_npc()) return;
     if (changes.system?.structure?.value === undefined) return;

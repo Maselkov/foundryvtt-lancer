@@ -437,6 +437,35 @@ export async function rollNormalDamage(state: FlowState<LancerFlowState.DamageRo
   return true;
 }
 
+/**
+ * "Deals +1d6 damage on critical hits" (Deadly, on the Ultra, Pirate and Veteran templates) and
+ * "+{2/3/3} bonus damage on critical hits" (Deadly Precision): each such NPC feature that isn't
+ * destroyed adds its damage to the crit, as bonus damage of the attack's own type.
+ */
+const DEADLY_TEXT = /\+\s*(\{[\d/]+\}|\d+d\d+|\d+)\s*(?:bonus\s+)?damage on critical hits/i;
+
+async function deadlyDamage(state: FlowState<LancerFlowState.DamageRollData>): Promise<LancerFlowState.DamageResult[]> {
+  const actor = state.actor;
+  if (!actor.is_npc()) return [];
+  const type = state.data!.damage_results[0]?.d_type ?? DamageType.Kinetic;
+  const out: LancerFlowState.DamageResult[] = [];
+  for (const item of actor.items) {
+    if (!item.is_npc_feature() || item.system.destroyed) continue;
+    const match = DEADLY_TEXT.exec(String(item.system.effect ?? "").replace(/<[^>]+>/g, " "));
+    if (!match) continue;
+    let formula = match[1];
+    if (formula.startsWith("{")) {
+      const tiers = formula.slice(1, -1).split("/");
+      const tier = (item.system.tier_override || actor.system.tier || 1) - 1;
+      formula = tiers[Math.min(Math.max(tier, 0), tiers.length - 1)];
+    }
+    const roll = await new Roll(formula).evaluate();
+    roll.dice.forEach(d => (d.options.rollOrder = 2));
+    out.push({ roll, tt: await roll.getTooltip(), d_type: type, bonus: true });
+  }
+  return out;
+}
+
 export async function rollCritDamage(state: FlowState<LancerFlowState.DamageRollData>): Promise<boolean> {
   if (!state.data) throw new TypeError(`Damage flow state missing!`);
   if (!state.data.damage_hud_data) throw new TypeError(`Damage configuration missing!`);
@@ -477,9 +506,9 @@ export async function rollCritDamage(state: FlowState<LancerFlowState.DamageRoll
       // Vite/TS isn't satisfied that filtering out null values will result in a DamageResult[]
       state.data.crit_damage_results = critDamage.filter(r => r !== null) as LancerFlowState.DamageResult[];
     } else {
-      state.data.crit_damage_results = state.data.damage_results;
-      // TODO: automation for Deadly
-      // Find any Deadly features and add a d6 for each
+      // A copy: Deadly's dice go on crits only, not on ordinary hits
+      state.data.crit_damage_results = [...state.data.damage_results];
+      state.data.crit_damage_results.push(...(await deadlyDamage(state)));
     }
 
     for (const hitTarget of state.data.hit_results) {

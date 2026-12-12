@@ -4,7 +4,7 @@ import type { LancerFlowState } from "./interfaces";
 import { StatRollFlow } from "./stat";
 import { applyTableCondition } from "./table-conditions";
 import { cardMessageId, cardRequestAllowed, type CardRequest } from "./card-requests";
-import { forcedMoveButton, parseForcedMovement, type ForcedMove } from "./forced-movement";
+import { forcedMoveButton, forcedMoveLabel, parseForcedMovement, type ForcedMove } from "./forced-movement";
 
 export type SaveStat = "agi" | "sys" | "hull" | "eng";
 
@@ -27,6 +27,16 @@ export interface EffectCondition {
   ifAlready?: { status: string; statuses: string[]; untilNextTurnEnd: boolean; oncePerScene?: string };
   /** Something other than a status that failing inflicts (the Emperor's condemnation), by its handler's id. */
   custom?: { id: string; source?: string };
+  /** Damage failing deals: "or take {4/5/6} Kinetic damage" (the tier picked when the card is made) */
+  damage?: { formula: string; type: string }[];
+  /** Forced movement failing inflicts: "...be pushed 5 spaces directly away", with the tokens it needs */
+  move?: ForcedMove;
+  moveTarget?: string;
+  moveOrigin?: string;
+  /** "Grappled by the Goliath": the source (this actor uuid) is Grappled too */
+  grappledBy?: string;
+  /** "...become Jammed until they are no longer Grappled": the other statuses end with the grapple */
+  whileGrappled?: boolean;
 }
 
 /** What a custom condition does to whoever fails the save, and what to call it on the card. */
@@ -46,7 +56,6 @@ export function registerCustomCondition(id: string, handler: CustomCondition) {
  */
 export interface ParsedEffect extends EffectCondition {
   save?: SaveStat;
-  move?: ForcedMove;
 }
 
 // ===== Grunts =====
@@ -74,6 +83,7 @@ const STATUS_WORDS: [RegExp, string][] = [
   [/\bprone\b/i, "prone"],
   [/\bstunned\b/i, "stunned"],
   [/\block[\s-]?on\b/i, "lockon"],
+  [/\bgrappled\b/i, "grappled"],
 ];
 
 const SAVE_STATS: Record<string, SaveStat> = { hull: "hull", agility: "agi", systems: "sys", engineering: "eng" };
@@ -90,6 +100,10 @@ const SELF = /\b(?:you|yourself|itself|this npc|the npc|this mech)\b/i;
 // "If they are already Prone, they become Immobilized": instead of the earlier condition
 const ALREADY = /\bif (?:they are|they're|the target is|it is|that character is) already (\w+)/i;
 const ONCE_PER_SCENE = /\b1\s*\/\s*(?:scene|encounter)\b/i;
+// Damage a failed save deals: "or take {4/5/6} Kinetic damage", "take 1d6+2 Energy"
+const FAIL_DAMAGE = /\btakes?\s+(\{[\d/]+\}|\d+d\d+(?:\s*\+\s*\d+)?|\d+)\s+(kinetic|energy|explosive|burn|heat)\b/gi;
+const GRAPPLED_BY = /\bgrappled by (?:the|this|that)\b/i;
+const WHILE_GRAPPLED = /\buntil (?:they are|they're|it is|the target is) no longer grappled\b/i;
 
 /** A short stable key for a piece of text. */
 function textKey(text: string): string {
@@ -128,7 +142,17 @@ export function parseEffectText(html: string | null | undefined, opts: { targetO
   const results: ParsedEffect[] = [];
   for (const sentence of text.split(/(?<=[.;!?])\s+|\n+/)) {
     const untilNextTurnEnd = NEXT_TURN.test(sentence);
-    for (const move of parseForcedMovement(sentence)) results.push({ statuses: [], untilNextTurnEnd: false, move });
+    const save = sentence.match(SAVE);
+    // What failing does comes after the save: "...save or be knocked Prone"
+    const failure =
+      save && save.index !== undefined
+        ? (sentence.slice(save.index + save[0].length).match(/\bor\b(.*)$/i)?.[1] ?? "")
+        : "";
+    // Movement that's part of failing the save goes with the save, not on its own button
+    const failMoves = failure ? parseForcedMovement(failure) : [];
+    for (const move of parseForcedMovement(sentence)) {
+      if (!failMoves.some(m => m.kind === move.kind)) results.push({ statuses: [], untilNextTurnEnd: false, move });
+    }
     const already = sentence.match(ALREADY);
     if (already && already.index !== undefined) {
       const status = statusesIn(already[1])[0];
@@ -144,12 +168,24 @@ export function parseEffectText(html: string | null | undefined, opts: { targetO
         continue;
       }
     }
-    const save = sentence.match(SAVE);
     if (save && save.index !== undefined) {
-      // What failing does comes after the save: "...save or be knocked Prone"
-      const after = sentence.slice(save.index + save[0].length);
-      const failure = after.match(/\bor\b(.*)$/i)?.[1] ?? "";
-      results.push({ save: SAVE_STATS[save[1].toLowerCase()], statuses: statusesIn(failure), untilNextTurnEnd });
+      const effect: ParsedEffect = {
+        save: SAVE_STATS[save[1].toLowerCase()],
+        statuses: statusesIn(failure),
+        untilNextTurnEnd,
+      };
+      const damage = [...failure.matchAll(FAIL_DAMAGE)].map(m => ({
+        formula: m[1].replace(/\s+/g, ""),
+        type: m[2][0].toUpperCase() + m[2].slice(1).toLowerCase(),
+      }));
+      if (damage.length) effect.damage = damage;
+      if (failMoves.length) effect.move = failMoves[0];
+      if (GRAPPLED_BY.test(failure)) {
+        effect.grappledBy = "source";
+        if (!effect.statuses.includes("grappled")) effect.statuses.unshift("grappled");
+      }
+      if (WHILE_GRAPPLED.test(failure)) effect.whileGrappled = true;
+      results.push(effect);
       continue;
     }
     if (!INFLICTS.test(sentence)) continue;
@@ -169,12 +205,17 @@ function attr(value: unknown): string {
 
 function statusLabel(id: string): string {
   const effect = CONFIG.statusEffects.find(e => e.id === id) as { name?: string; label?: string } | undefined;
-  return game.i18n.localize(effect?.name ?? effect?.label ?? id);
+  return game.i18n.localize(effect?.name ?? effect?.label ?? `lancer.statusIconsNames.${id}`);
 }
 
 function conditionLabel(c: EffectCondition): string {
   const custom = c.custom ? CUSTOM_CONDITIONS.get(c.custom.id)?.label() : null;
-  const names = [...c.statuses.map(statusLabel), ...(custom ? [custom] : [])].join(", ");
+  const names = [
+    ...(c.damage ?? []).map(d => `${d.formula} ${d.type}`),
+    ...(c.move ? [forcedMoveLabel(c.move)] : []),
+    ...c.statuses.map(statusLabel),
+    ...(custom ? [custom] : []),
+  ].join(", ");
   const label = c.untilNextTurnEnd ? game.i18n.format("lancer.effectActions.untilNextTurn", { names }) : names;
   if (!c.ifAlready) return label;
   const instead = conditionLabel({ statuses: c.ifAlready.statuses, untilNextTurnEnd: c.ifAlready.untilNextTurnEnd });
@@ -191,6 +232,20 @@ function conditionLabel(c: EffectCondition): string {
 function saveTargetOf(actor: LancerActor): number {
   const n = Number((actor.system as { save?: number }).save);
   return Number.isFinite(n) && n > 0 ? n : 10;
+}
+
+/** "{4/5/6}" at the source's tier (an NPC's; anyone else's is tier 1). */
+function atTier(formula: string, source: LancerActor): string {
+  const m = formula.match(/^\{([\d/]+)\}$/);
+  if (!m) return formula;
+  const tiers = m[1].split("/");
+  const tier = source.is_npc() ? Number(source.system.tier) || 1 : 1;
+  return tiers[Math.min(tier, tiers.length) - 1];
+}
+
+/** Whether failing a save does anything we can carry out. */
+function inflicts(c: EffectCondition): boolean {
+  return !!(c.statuses.length || c.custom || c.damage?.length || c.move || c.grappledBy);
 }
 
 /** The source's token on the canvas, which forced movement goes away from or toward. */
@@ -210,16 +265,26 @@ export function buttonsFor(source: LancerActor, token: Token, effects: ParsedEff
   };
   return effects
     .map(e => {
-      if (e.move) return forcedMoveButton(token, sourceToken(source), e.move);
+      if (e.move && !e.save) return forcedMoveButton(token, sourceToken(source), e.move);
       const condition: EffectCondition = {
         statuses: e.statuses,
         untilNextTurnEnd: e.untilNextTurnEnd,
         ...(e.custom ? { custom: e.custom } : {}),
         ...(e.ifAlready ? { ifAlready: e.ifAlready } : {}),
+        ...(e.damage ? { damage: e.damage.map(d => ({ ...d, formula: atTier(d.formula, source) })) } : {}),
+        ...(e.move
+          ? {
+              move: e.move,
+              moveTarget: token.document.uuid,
+              ...(sourceToken(source) ? { moveOrigin: sourceToken(source)!.document.uuid } : {}),
+            }
+          : {}),
+        ...(e.grappledBy ? { grappledBy: source.uuid as string } : {}),
+        ...(e.whileGrappled ? { whileGrappled: true } : {}),
       };
       if (e.save) {
         const target = saveTargetOf(source);
-        const fails = e.statuses.length || e.custom ? ` → ${conditionLabel(condition)}` : "";
+        const fails = inflicts(condition) ? ` → ${conditionLabel(condition)}` : "";
         return `<a class="flow-button lancer-button" data-flow-type="effectSave" data-actor-id="${actor.uuid}"
           data-check-type="${e.save}" data-save-target="${target}" data-condition="${attr(condition)}">
           <i class="cci cci-save i--3"></i> ${game.i18n.format("lancer.mines.saveButton", {
@@ -318,6 +383,20 @@ function parseCondition(raw: unknown): EffectCondition | null {
         ...(typeof c.custom.source === "string" ? { source: c.custom.source } : {}),
       };
     }
+    if (Array.isArray(c.damage)) {
+      const damage = c.damage
+        .filter((d: any) => typeof d?.formula === "string" && typeof d?.type === "string")
+        .filter((d: any) => /^[\dd+\s]+$/i.test(d.formula))
+        .map((d: any) => ({ formula: d.formula, type: d.type }));
+      if (damage.length) condition.damage = damage;
+    }
+    if (c.move && typeof c.move.kind === "string" && Number(c.move.distance) > 0) {
+      condition.move = { kind: c.move.kind, distance: Number(c.move.distance), anyDirection: !!c.move.anyDirection };
+      if (typeof c.moveTarget === "string") condition.moveTarget = c.moveTarget;
+      if (typeof c.moveOrigin === "string") condition.moveOrigin = c.moveOrigin;
+    }
+    if (typeof c.grappledBy === "string") condition.grappledBy = c.grappledBy;
+    if (c.whileGrappled) condition.whileGrappled = true;
     const a = c.ifAlready;
     if (a && typeof a.status === "string") {
       condition.ifAlready = {
@@ -368,9 +447,59 @@ export async function applyEffectCondition(
     return;
   }
   for (const status of condition.statuses) {
-    await applyTableCondition(actor, { status, untilNextTurnEnd: condition.untilNextTurnEnd });
+    await applyStatus(actor, status, condition.untilNextTurnEnd);
   }
   if (condition.custom) await CUSTOM_CONDITIONS.get(condition.custom.id)?.apply(actor, condition.custom.source);
+  if (condition.damage?.length) await applyFailDamage(actor, condition.damage);
+  if (condition.whileGrappled) {
+    const others = condition.statuses.filter(s => s !== "grappled");
+    await actor.setFlag(game.system.id as any, WHILE_GRAPPLED_FLAG as any, others as any);
+  }
+  if (condition.grappledBy) {
+    const grappler = (await fromUuid(condition.grappledBy)) as LancerActor | null;
+    if (grappler?.isOwner && !grappler.statuses.has("grappled")) {
+      await applyStatus(grappler, "grappled", false);
+    }
+  }
+}
+
+/**
+ * Put a status on an actor. Grappled is only a status icon in some icon sets: without one, it's a
+ * plain effect that carries the status, so it still shows and can be checked and removed.
+ */
+async function applyStatus(actor: LancerActor, status: string, untilNextTurnEnd: boolean): Promise<void> {
+  if ((CONFIG.statusEffects as any[]).some(e => e.id === status)) {
+    await applyTableCondition(actor, { status, untilNextTurnEnd });
+    return;
+  }
+  if (actor.statuses.has(status)) return;
+  await actor.createEmbeddedDocuments("ActiveEffect", [
+    { name: statusLabel(status), img: "icons/svg/net.svg", statuses: [status] } as any,
+  ]);
+}
+
+/** Actor flag: statuses that last only while it stays Grappled ("Jammed until no longer grappled"). */
+const WHILE_GRAPPLED_FLAG = "whileGrappled";
+
+/** When a character stops being Grappled, what was meant to last as long as the grapple ends too. */
+export async function endWhileGrappled(actor: LancerActor): Promise<void> {
+  const statuses = actor.getFlag(game.system.id as any, WHILE_GRAPPLED_FLAG as any) as string[] | undefined;
+  if (!statuses || actor.statuses.has("grappled")) return;
+  for (const status of statuses) {
+    if (actor.statuses.has(status)) await actor.toggleStatusEffect(status, { active: false } as any);
+  }
+  await actor.unsetFlag(game.system.id as any, WHILE_GRAPPLED_FLAG as any);
+}
+
+/** Roll and deal a failed save's damage (armor and the like apply as usual). */
+async function applyFailDamage(actor: LancerActor, damage: { formula: string; type: string }[]): Promise<void> {
+  const totals: Record<string, number> = { Kinetic: 0, Energy: 0, Explosive: 0, Burn: 0, Heat: 0, Variable: 0 };
+  for (const d of damage) {
+    if (!(d.type in totals)) continue;
+    const roll = await new Roll(d.formula).evaluate();
+    totals[d.type] += roll.total ?? 0;
+  }
+  await (actor as any).damageCalc(totals, {});
 }
 
 interface ConditionRequest extends CardRequest {
@@ -431,10 +560,16 @@ export async function resolveEffectSave(
 ): Promise<string> {
   const success = total >= save.target;
   save.success = success;
-  const inflicts = !!save.fail?.statuses.length || !!save.fail?.custom;
-  if (!success && inflicts) await applyEffectCondition(actor, save.fail!);
+  const failed = !success && !!save.fail && inflicts(save.fail);
+  if (failed) await applyEffectCondition(actor, save.fail!);
   let text = game.i18n.format(success ? "lancer.mines.saved" : "lancer.mines.failed", { target: String(save.target) });
-  if (!success && inflicts) text += " " + conditionLabel(save.fail!) + ".";
+  if (failed) text += " " + conditionLabel(save.fail!) + ".";
+  // The move still needs a place picked: a button on the result
+  if (failed && save.fail!.move && save.fail!.moveTarget) {
+    const token = (uuid: string) => ({ document: { uuid } }) as unknown as Token;
+    const origin = save.fail!.moveOrigin ? token(save.fail!.moveOrigin) : null;
+    text += " " + forcedMoveButton(token(save.fail!.moveTarget), origin, save.fail!.move);
+  }
   if (success && isGrunt(actor)) text += " " + game.i18n.localize("lancer.effectActions.gruntSaved");
   return text;
 }

@@ -86,10 +86,7 @@ async function click(gm: Page, messageId: string, flowType: string) {
 }
 
 async function statuses(gm: Page, name: string): Promise<string[]> {
-  return gm.evaluate(
-    name => [...(globalThis as any).canvas.scene.tokens.getName(name).actor.statuses].sort(),
-    name
-  );
+  return gm.evaluate(name => [...(globalThis as any).canvas.scene.tokens.getName(name).actor.statuses].sort(), name);
 }
 
 /** Roll the save button on a card for the target, with the d20 pinned; returns the save card's text. */
@@ -238,5 +235,114 @@ test.describe
       expect(await hit("Effect Attacker")).toEqual({ hp: 0, structure: 0 });
       const card = await gm.evaluate(() => (globalThis as any).game.messages.contents.at(-1).content);
       expect(card).toContain("is a Grunt");
+    });
+
+    test("Power Knuckle: a failed save deals tiered damage, knocks Prone and offers the push", async ({ gm }) => {
+      const hp = await gm.evaluate(async () => {
+        const g = globalThis as any;
+        const attacker = g.game.actors.getName("Effect Attacker");
+        await attacker.update({ "system.tier": 2 });
+        await attacker.createEmbeddedDocuments("Item", [
+          {
+            name: "Power Knuckle",
+            type: "npc_feature",
+            system: {
+              type: "System",
+              effect:
+                "A character within range 2 must pass a Hull save or take {4/5/6} Kinetic damage, be pushed 5 spaces directly away from the Goliath, and knocked Prone.",
+            },
+          },
+        ]);
+        const target = g.canvas.scene.tokens.getName("Effect Target").actor;
+        for (const s of [...target.statuses]) await target.toggleStatusEffect(s, { active: false });
+        await target.update({ "system.hp.value": 20, "system.armor": 0 });
+        return target.system.hp.value;
+      });
+      const card = await useFeature(gm, "Power Knuckle", "system", "Effect Target");
+      expect(card.saves).toBe(1);
+      expect(card.text).toContain("5 Kinetic");
+      expect(card.text).toContain("Push 5");
+      // The push only happens on a failure: no button for it on its own
+      expect(await gm.evaluate(id => (globalThis as any).game.messages.get(id).content, card.id)).not.toContain(
+        'data-flow-type="forcedMove"'
+      );
+      const result = await rollSave(gm, card.id, "Effect Target", 1);
+      expect(result).toContain("Failed");
+      expect(await statuses(gm, "Effect Target")).toContain("prone");
+      expect(
+        await gm.evaluate(() => (globalThis as any).canvas.scene.tokens.getName("Effect Target").actor.system.hp.value)
+      ).toBe(hp - 5);
+      const last = await gm.evaluate(() => (globalThis as any).game.messages.contents.at(-1).content as string);
+      expect(last).toContain('data-flow-type="forcedMove"');
+    });
+
+    test("Crushing Embrace: grappled by the user and Jammed until the grapple ends", async ({ gm }) => {
+      await gm.evaluate(async () => {
+        const g = globalThis as any;
+        await g.game.actors.getName("Effect Attacker").createEmbeddedDocuments("Item", [
+          {
+            name: "Crushing Embrace",
+            type: "npc_feature",
+            system: {
+              type: "Trait",
+              effect:
+                "A character adjacent to the Goliath must succeed on an Agility save or automatically be grappled by the Goliath and become Jammed until they are no longer grappled. The Goliath can only grapple one character this way at a time.",
+            },
+          },
+        ]);
+        const target = g.canvas.scene.tokens.getName("Effect Target").actor;
+        for (const s of [...target.statuses]) await target.toggleStatusEffect(s, { active: false });
+      });
+      const card = await useFeature(gm, "Crushing Embrace", "system", "Effect Target");
+      expect(card.saves).toBe(1);
+      expect(card.text).toContain("AGILITY save");
+      await rollSave(gm, card.id, "Effect Target", 1);
+      expect(await statuses(gm, "Effect Target")).toEqual(expect.arrayContaining(["grappled", "jammed"]));
+      expect(await statuses(gm, "Effect Attacker")).toContain("grappled");
+      // Breaking free ends the Jammed too
+      await gm.evaluate(async () => {
+        const target = (globalThis as any).canvas.scene.tokens.getName("Effect Target").actor;
+        const grapple = target.effects.filter((e: any) => e.statuses.has("grappled")).map((e: any) => e.id);
+        await target.deleteEmbeddedDocuments("ActiveEffect", grapple);
+      });
+      await gm.waitForFunction(
+        () => !(globalThis as any).canvas.scene.tokens.getName("Effect Target").actor.statuses.has("jammed")
+      );
+    });
+
+    test("Deadly: each one adds 1d6 to an NPC's crit", async ({ gm }) => {
+      await gm.evaluate(async () => {
+        const g = globalThis as any;
+        const deadly = (who: string) => ({
+          name: "DEADLY",
+          type: "npc_feature",
+          system: { type: "Trait", effect: `The ${who} deals +1d6 damage on critical hits.` },
+        });
+        await g.game.actors
+          .getName("Effect Attacker")
+          .createEmbeddedDocuments("Item", [deadly("Ultra"), deadly("Pirate")]);
+      });
+      await pinD20(gm, 20);
+      const card = await useFeature(gm, "Stun Rifle", "attack", "Effect Target");
+      await unpinD20(gm);
+      const before = await gm.evaluate(() => (globalThis as any).game.messages.size);
+      await gm.evaluate(id => {
+        document.querySelector<HTMLElement>(`[data-message-id="${id}"] .lancer-damage-flow`)!.click();
+      }, card.id);
+      await gm.waitForSelector("#damage-hud");
+      await gm.waitForTimeout(400);
+      await gm.evaluate(() => document.querySelector<HTMLButtonElement>("#damage-hud button.submit")!.click());
+      await gm.waitForFunction(n => (globalThis as any).game.messages.size > n, before);
+      const crit = await gm.evaluate(n => {
+        const m = (globalThis as any).game.messages.contents
+          .slice(n)
+          .find((m: any) => m.getFlag("lancer", "damageData"));
+        return m
+          .getFlag("lancer", "damageData")
+          .critDamageResults.map((r: any) => ({ bonus: r.bonus, formula: r.roll.formula }));
+      }, before);
+      // The rifle's own 1, then a d6 per Deadly
+      expect(crit).toHaveLength(3);
+      expect(crit.filter((r: any) => r.formula === "1d6")).toHaveLength(2);
     });
   });
