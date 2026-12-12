@@ -544,6 +544,7 @@ export async function printAttackCard(
       onHit: [weaponData.on_hit ?? ""],
       onCrit: [weaponData.on_crit ?? ""],
       always: [weaponData.on_attack ?? ""],
+      knockback: weaponData.tags?.find(t => t.is_knockback)?.num_val,
     }),
   };
   await renderTemplateStep(state.actor, template, templateData, flags);

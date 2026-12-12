@@ -1,11 +1,10 @@
 import type { LancerActor } from "../actor/lancer-actor";
-import { LANCER } from "../config";
 import type { LancerItem } from "../item/lancer-item";
 import type { LancerFlowState } from "./interfaces";
 import { StatRollFlow } from "./stat";
 import { applyTableCondition } from "./table-conditions";
-
-const lp = LANCER.log_prefix;
+import { cardMessageId, cardRequestAllowed, type CardRequest } from "./card-requests";
+import { forcedMoveButton, parseForcedMovement, type ForcedMove } from "./forced-movement";
 
 export type SaveStat = "agi" | "sys" | "hull" | "eng";
 
@@ -20,6 +19,12 @@ const STAT_PATH: Record<SaveStat, string> = {
 export interface EffectCondition {
   statuses: string[];
   untilNextTurnEnd: boolean;
+  /**
+   * What it inflicts instead on a target that already has `status`: "knock them Prone. If they are
+   * already Prone, they become Immobilized". With `oncePerScene`, only once per scene on each target
+   * (the key it's tracked by); after that, nothing.
+   */
+  ifAlready?: { status: string; statuses: string[]; untilNextTurnEnd: boolean; oncePerScene?: string };
   /** Something other than a status that failing inflicts (the Emperor's condemnation), by its handler's id. */
   custom?: { id: string; source?: string };
 }
@@ -35,9 +40,13 @@ export function registerCustomCondition(id: string, handler: CustomCondition) {
   CUSTOM_CONDITIONS.set(id, handler);
 }
 
-/** One thing an effect's text asks for: a save (with what failing it inflicts), or conditions outright. */
+/**
+ * One thing an effect's text asks for: a save (with what failing it inflicts), conditions outright,
+ * or forced movement (a push, pull or knockback).
+ */
 export interface ParsedEffect extends EffectCondition {
   save?: SaveStat;
+  move?: ForcedMove;
 }
 
 // ===== Grunts =====
@@ -78,6 +87,16 @@ const NEXT_TURN =
   /until the end of (?:their|its|his|her|the target'?s|the character'?s|that character'?s|each target'?s) next turn/i;
 // Sentences about the user itself, not its target
 const SELF = /\b(?:you|yourself|itself|this npc|the npc|this mech)\b/i;
+// "If they are already Prone, they become Immobilized": instead of the earlier condition
+const ALREADY = /\bif (?:they are|they're|the target is|it is|that character is) already (\w+)/i;
+const ONCE_PER_SCENE = /\b1\s*\/\s*(?:scene|encounter)\b/i;
+
+/** A short stable key for a piece of text. */
+function textKey(text: string): string {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (Math.imul(31, h) + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
 
 function textOf(html: string | null | undefined): string {
   if (!html) return "";
@@ -109,6 +128,22 @@ export function parseEffectText(html: string | null | undefined, opts: { targetO
   const results: ParsedEffect[] = [];
   for (const sentence of text.split(/(?<=[.;!?])\s+|\n+/)) {
     const untilNextTurnEnd = NEXT_TURN.test(sentence);
+    for (const move of parseForcedMovement(sentence)) results.push({ statuses: [], untilNextTurnEnd: false, move });
+    const already = sentence.match(ALREADY);
+    if (already && already.index !== undefined) {
+      const status = statusesIn(already[1])[0];
+      const earlier = status ? [...results].reverse().find(r => !r.save && r.statuses.includes(status)) : undefined;
+      const instead = statusesIn(sentence.slice(already.index + already[0].length)).filter(s => s !== status);
+      if (earlier && instead.length) {
+        earlier.ifAlready = {
+          status,
+          statuses: instead,
+          untilNextTurnEnd,
+          ...(ONCE_PER_SCENE.test(text) ? { oncePerScene: textKey(sentence) } : {}),
+        };
+        continue;
+      }
+    }
     const save = sentence.match(SAVE);
     if (save && save.index !== undefined) {
       // What failing does comes after the save: "...save or be knocked Prone"
@@ -140,12 +175,28 @@ function statusLabel(id: string): string {
 function conditionLabel(c: EffectCondition): string {
   const custom = c.custom ? CUSTOM_CONDITIONS.get(c.custom.id)?.label() : null;
   const names = [...c.statuses.map(statusLabel), ...(custom ? [custom] : [])].join(", ");
-  return c.untilNextTurnEnd ? game.i18n.format("lancer.effectActions.untilNextTurn", { names }) : names;
+  const label = c.untilNextTurnEnd ? game.i18n.format("lancer.effectActions.untilNextTurn", { names }) : names;
+  if (!c.ifAlready) return label;
+  const instead = conditionLabel({ statuses: c.ifAlready.statuses, untilNextTurnEnd: c.ifAlready.untilNextTurnEnd });
+  return game.i18n.format(
+    c.ifAlready.oncePerScene ? "lancer.effectActions.ifAlreadyOnce" : "lancer.effectActions.ifAlready",
+    {
+      label,
+      status: statusLabel(c.ifAlready.status),
+      instead,
+    }
+  );
 }
 
 function saveTargetOf(actor: LancerActor): number {
   const n = Number((actor.system as { save?: number }).save);
   return Number.isFinite(n) && n > 0 ? n : 10;
+}
+
+/** The source's token on the canvas, which forced movement goes away from or toward. */
+function sourceToken(source: LancerActor): Token | null {
+  const own = (source.token as TokenDocument | null)?.object as Token | null | undefined;
+  return own ?? ((source.getActiveTokens?.() ?? [])[0] as Token | undefined) ?? null;
 }
 
 export function buttonsFor(source: LancerActor, token: Token, effects: ParsedEffect[]): string {
@@ -159,10 +210,12 @@ export function buttonsFor(source: LancerActor, token: Token, effects: ParsedEff
   };
   return effects
     .map(e => {
+      if (e.move) return forcedMoveButton(token, sourceToken(source), e.move);
       const condition: EffectCondition = {
         statuses: e.statuses,
         untilNextTurnEnd: e.untilNextTurnEnd,
         ...(e.custom ? { custom: e.custom } : {}),
+        ...(e.ifAlready ? { ifAlready: e.ifAlready } : {}),
       };
       if (e.save) {
         const target = saveTargetOf(source);
@@ -199,9 +252,22 @@ export function effectActionsHtml(args: {
   onCrit?: string[];
   always?: string[];
   targetOnly?: boolean;
+  /** The weapon's KNOCKBACK tag: on a hit */
+  knockback?: number | null;
 }): string {
   const parse = (texts?: string[]) => (texts ?? []).flatMap(t => parseEffectText(t, { targetOnly: args.targetOnly }));
   const onHit = parse(args.onHit);
+  if (args.knockback && args.knockback > 0) {
+    const distance = args.knockback;
+    // Already spelled out in the text ("knocked back 2"): once is enough
+    if (!onHit.some(e => e.move?.kind === "knockback" && e.move.distance === distance)) {
+      onHit.unshift({
+        statuses: [],
+        untilNextTurnEnd: false,
+        move: { kind: "knockback", distance, anyDirection: false },
+      });
+    }
+  }
   const onCrit = parse(args.onCrit);
   const always = parse(args.always);
   if (!onHit.length && !onCrit.length && !always.length) return "";
@@ -239,36 +305,76 @@ export function itemEffectTexts(item: LancerItem | null | undefined): {
 
 // ===== Handlers =====
 
-function parseCondition(raw: string | undefined): EffectCondition | null {
+const strings = (a: unknown): string[] => (Array.isArray(a) ? a.filter((s): s is string => typeof s === "string") : []);
+
+function parseCondition(raw: unknown): EffectCondition | null {
   try {
-    const c = JSON.parse(raw ?? "");
+    const c = typeof raw === "string" ? JSON.parse(raw) : raw;
     if (!Array.isArray(c?.statuses)) return null;
-    const custom =
-      typeof c.custom?.id === "string"
-        ? { id: c.custom.id, ...(typeof c.custom.source === "string" ? { source: c.custom.source } : {}) }
-        : null;
-    return {
-      statuses: c.statuses.filter((s: unknown) => typeof s === "string"),
-      untilNextTurnEnd: !!c.untilNextTurnEnd,
-      ...(custom ? { custom } : {}),
-    };
+    const condition: EffectCondition = { statuses: strings(c.statuses), untilNextTurnEnd: !!c.untilNextTurnEnd };
+    if (typeof c.custom?.id === "string") {
+      condition.custom = {
+        id: c.custom.id,
+        ...(typeof c.custom.source === "string" ? { source: c.custom.source } : {}),
+      };
+    }
+    const a = c.ifAlready;
+    if (a && typeof a.status === "string") {
+      condition.ifAlready = {
+        status: a.status,
+        statuses: strings(a.statuses),
+        untilNextTurnEnd: !!a.untilNextTurnEnd,
+        ...(typeof a.oncePerScene === "string" ? { oncePerScene: a.oncePerScene.replace(/\W/g, "") } : {}),
+      };
+    }
+    return condition;
   } catch {
     return null;
   }
 }
 
-export async function applyEffectCondition(actor: LancerActor, condition: EffectCondition): Promise<void> {
+/** Flag on a target's token: once-per-scene effects used on it, by key, and in which scene/combat. */
+const ONCE_FLAG = "oncePerScene";
+
+/** What a "1/scene" use is tracked against: the scene's active combat, or the scene itself. */
+function sceneMarker(scene: Scene | null | undefined): string {
+  const combat = game.combats?.find(c => (c as any).active && (c as any).scene?.id === scene?.id);
+  return combat?.id ?? scene?.id ?? "";
+}
+
+/**
+ * Apply what a card inflicts. With `ifAlready`, a target that already has its status gets that
+ * instead, and a once-per-scene one only the first time this scene (tracked on `token`).
+ */
+export async function applyEffectCondition(
+  actor: LancerActor,
+  condition: EffectCondition,
+  token?: TokenDocument | null
+): Promise<void> {
+  const already = condition.ifAlready;
+  if (already && actor.statuses.has(already.status)) {
+    if (already.oncePerScene && token) {
+      const path = `${ONCE_FLAG}.${already.oncePerScene}`;
+      const marker = sceneMarker(token.parent as Scene);
+      if ((token as any).getFlag(game.system.id, path) === marker) {
+        ui.notifications?.warn(game.i18n.format("lancer.effectActions.oncePerSceneUsed", { name: token.name ?? "" }));
+        return;
+      }
+      await (token as any).setFlag(game.system.id, path, marker);
+    }
+    for (const status of already.statuses) {
+      await applyTableCondition(actor, { status, untilNextTurnEnd: already.untilNextTurnEnd });
+    }
+    return;
+  }
   for (const status of condition.statuses) {
     await applyTableCondition(actor, { status, untilNextTurnEnd: condition.untilNextTurnEnd });
   }
   if (condition.custom) await CUSTOM_CONDITIONS.get(condition.custom.id)?.apply(actor, condition.custom.source);
 }
 
-interface ConditionRequest {
-  tokenUuid: string;
+interface ConditionRequest extends CardRequest {
   condition: EffectCondition;
-  messageId: string | null;
-  userId: string;
 }
 
 /**
@@ -282,35 +388,26 @@ export async function requestApplyCondition(element: HTMLElement): Promise<void>
   const actor = token?.actor as LancerActor | null;
   if (!condition || !actor) return;
   if (actor.isOwner) {
-    await applyEffectCondition(actor, condition);
+    await applyEffectCondition(actor, condition, token);
     return;
   }
   if (!game.users?.activeGM) {
     ui.notifications?.error(game.i18n.localize("lancer.deploy.noGM"));
     return;
   }
-  const messageId = (element.closest("[data-message-id]") as HTMLElement | null)?.dataset.messageId ?? null;
-  const request: ConditionRequest = { tokenUuid, condition, messageId, userId: game.user!.id! };
+  const request: ConditionRequest = { tokenUuid, condition, messageId: cardMessageId(element), userId: game.user!.id! };
   game.socket?.emit(`system.${game.system.id}`, { action: "applyCondition", data: request });
 }
 
 /** Socket handler: the active GM applies a condition from a card the requesting user posted. */
 export async function handleApplyCondition(request: ConditionRequest): Promise<void> {
   if (!game.users?.activeGM?.isSelf) return;
-  const user = game.users.get(request.userId);
-  const message = request.messageId ? game.messages?.get(request.messageId) : null;
+  if (!cardRequestAllowed(request, "applyCondition")) return;
   const token = (await fromUuid(request.tokenUuid)) as TokenDocument | null;
   const actor = token?.actor as LancerActor | null;
-  if (!user || !actor || !message) return;
-  const speaker = ChatMessage.getSpeakerActor(message.speaker) as LancerActor | null;
-  const theirs = (message as any).author?.id === user.id || !!speaker?.testUserPermission(user, "OWNER");
-  // Only what the card offers to this target
-  const offered = (message.content ?? "").includes(request.tokenUuid);
-  if (!theirs || !offered) {
-    console.warn(`${lp} ${user.name} can't apply conditions from that card`);
-    return;
-  }
-  await applyEffectCondition(actor, parseCondition(JSON.stringify(request.condition))!);
+  const condition = parseCondition(request.condition);
+  if (!actor || !condition) return;
+  await applyEffectCondition(actor, condition, token);
 }
 
 /** A save a card asks a target to make. */

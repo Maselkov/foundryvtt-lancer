@@ -1,7 +1,7 @@
 import type { LancerActor } from "../actor/lancer-actor";
 import { LANCER } from "../config";
 import { deploymentOpen, deploymentRegions, regionContains } from "../canvas/deployment";
-import { placeGhosts } from "./deploy";
+import { pickPositions } from "../canvas/space-picker";
 
 const lp = LANCER.log_prefix;
 
@@ -118,18 +118,14 @@ export async function deployMech(mech: LancerActor): Promise<void> {
   placing = true;
   try {
     const doc = await mechTokenDocument(mech, {}, scene);
-    const texture = await foundry.canvas.loadTexture(doc.texture.src);
-    canvas.tokens?.activate();
-    const container = new PIXI.Container();
-    canvas.tokens!.preview!.addChild(container);
     ui.notifications?.info(game.i18n.format("lancer.deploy.mech.hint", { name: mech.name ?? "" }));
-    const picked = await placeGhosts({
+    const picked = await pickPositions({
       doc,
-      texture,
-      container,
       count: 1,
-      problem: p => deployProblem(doc, p, scene),
-      warn: why => ui.notifications?.warn(game.i18n.format(why, { name: mech.name ?? "" })),
+      problem: p => {
+        const why = deployProblem(doc, p, scene);
+        return why ? game.i18n.format(why, { name: mech.name ?? "" }) : null;
+      },
       allowOverride: game.user!.isGM,
     });
     if (!picked) return;

@@ -4,13 +4,12 @@ import type { LancerItem } from "../item/lancer-item";
 import { DeployableType } from "../enums";
 import { sensorRange } from "../canvas/range-check";
 import { isMine, minePlacementProblem, plantMines } from "./mines";
+import { cellKey, pickPositions, shadeCells, type Point } from "../canvas/space-picker";
 
 const lp = LANCER.log_prefix;
 
 /** Flag on a placed deployable token: the uuid of the actor that deployed it. */
 export const DEPLOYER_FLAG = "deployer";
-
-type Point = { x: number; y: number };
 
 /** The actor a deployable belongs to (the mech, pilot or NPC that deploys it), if it resolves. */
 export function deployableOwner(dep: LancerDEPLOYABLE): LancerActor | null {
@@ -81,9 +80,6 @@ export function deployRange(dep: LancerDEPLOYABLE): number | null {
   return 1;
 }
 
-/** Grid key for an offset. */
-const cellKey = (o: { i: number; j: number }) => `${o.i},${o.j}`;
-
 /**
  * The grid spaces within `range` of the deployer's token, not counting the spaces it stands in.
  * Measured the same way attack ranges are (Lancer's computeRange): from the nearest occupied space.
@@ -126,20 +122,16 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
   const grid = scene.grid;
   const width = doc.width * grid.sizeX;
   const height = doc.height * grid.sizeY;
-  const texture = await foundry.canvas.loadTexture(doc.texture.src);
-  canvas.tokens?.activate();
-
-  const container = new PIXI.Container();
-  canvas.tokens!.preview!.addChild(container);
 
   // Shade where it may go. Clicking outside warns instead of placing; Shift-click places anyway.
   const origin = deployerToken(dep, scene);
   const range = origin ? deployRange(dep) : null;
+  const overlays: PIXI.DisplayObject[] = [];
   let inRange: (p: Point) => boolean = () => true;
   if (origin && range !== null) {
-    const area = new PIXI.Graphics();
-    area.name = "deploy-range";
+    let area: PIXI.Graphics;
     if (grid.isGridless) {
+      area = new PIXI.Graphics();
       const center = (origin as any).object.center as Point;
       const radius = (range + (origin.width! + doc.width) / 2) * grid.size;
       area.lineStyle(2, 0x3399ff, 0.6).beginFill(0x3399ff, 0.12).drawCircle(center.x, center.y, radius).endFill();
@@ -150,123 +142,27 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
     } else {
       const cells = spacesInRange(origin, range);
       const allowed = new Set(cells.map(cellKey));
-      area.beginFill(0x3399ff, 0.18);
-      for (const cell of cells) {
-        const vertices = canvas.grid!.getVertices(cell) as Point[];
-        area.drawPolygon(vertices.flatMap(v => [v.x, v.y]));
-      }
-      area.endFill();
+      area = shadeCells(cells);
       inRange = p =>
         ((doc.getOccupiedGridSpaceOffsets({ x: p.x, y: p.y }) as { i: number; j: number }[]) ?? []).some(o =>
           allowed.has(cellKey(o))
         );
     }
-    container.addChild(area);
+    area.name = "deploy-range";
+    overlays.push(area);
   }
   // Mines go in a free space, and not next to another mine
   const mine = isMine(dep);
-  const problem = (p: Point, placed: Point[]): string | null =>
-    !inRange(p) ? "outOfRange" : mine ? minePlacementProblem(doc, p, scene, placed) : null;
+  const problem = (p: Point, placed: Point[]): string | null => {
+    const why = !inRange(p) ? "lancer.deploy.outOfRange" : mine ? minePlacementProblem(doc, p, scene, placed) : null;
+    return why ? game.i18n.format(why, { range: String(range) }) : null;
+  };
 
   ui.notifications?.info(game.i18n.format("lancer.deploy.placeHint", { name: dep.name ?? "", count: String(count) }));
   if (range !== null) {
     ui.notifications?.info(game.i18n.format("lancer.deploy.rangeHint", { range: String(range) }));
   }
-  return placeGhosts({
-    doc,
-    texture,
-    container,
-    count,
-    problem,
-    warn: why => {
-      const key = why === "outOfRange" ? "lancer.deploy.outOfRange" : why;
-      ui.notifications?.warn(game.i18n.format(key, { range: String(range) }));
-    },
-  });
-}
-
-/**
- * The placement loop: a ghost of the token follows the cursor, snapped to the grid, and each left
- * click places one, unless `problem` objects (Shift-click places anyway). Right click or Escape
- * cancels. Resolves with the top-left positions picked, or null if cancelled before all were placed.
- * Destroys `container`, which the ghosts are drawn in, when done.
- */
-export function placeGhosts(opts: {
-  doc: any;
-  texture: any;
-  container: PIXI.Container;
-  count: number;
-  /** Why a top-left position is not allowed (a localization key or message), or null if it is */
-  problem: (p: Point, placed: Point[]) => string | null;
-  warn: (why: string) => void;
-  /** Whether Shift-click places despite a problem (default true) */
-  allowOverride?: boolean;
-}): Promise<Point[] | null> {
-  const { doc, texture, container, count, problem, warn } = opts;
-  const override = (e: PointerEvent) => opts.allowOverride !== false && e.shiftKey;
-  const grid = canvas.scene!.grid;
-  const width = doc.width * grid.sizeX;
-  const height = doc.height * grid.sizeY;
-  const placed: Point[] = [];
-  const ghost = (): PIXI.Sprite => {
-    const sprite = new PIXI.Sprite(texture as any);
-    sprite.width = width;
-    sprite.height = height;
-    sprite.alpha = 0.6;
-    container.addChild(sprite);
-    return sprite;
-  };
-  let cursor = ghost();
-  const view = canvas.app!.view as HTMLCanvasElement;
-
-  const snap = (e: PointerEvent): Point => {
-    const p = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY });
-    const { x, y } = doc.getSnappedPosition({ x: p.x - width / 2, y: p.y - height / 2 });
-    return { x, y };
-  };
-
-  return new Promise(resolve => {
-    const finish = (result: Point[] | null) => {
-      view.removeEventListener("pointermove", onMove);
-      view.removeEventListener("pointerdown", onDown, true);
-      view.removeEventListener("contextmenu", onContext, true);
-      document.removeEventListener("keydown", onKey, true);
-      container.destroy({ children: true });
-      resolve(result);
-    };
-    const onMove = (e: PointerEvent) => {
-      const point = snap(e);
-      cursor.position.set(point.x, point.y);
-      cursor.tint = !problem(point, placed) || override(e) ? 0xffffff : 0xff5555;
-    };
-    const onDown = (e: PointerEvent) => {
-      // Keep the canvas from also treating the click as a selection or drag
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (e.button === 2) return finish(null);
-      if (e.button !== 0) return;
-      const point = snap(e);
-      cursor.position.set(point.x, point.y);
-      const why = override(e) ? null : problem(point, placed);
-      if (why) return warn(why);
-      cursor.tint = 0xffffff;
-      placed.push(point);
-      if (placed.length >= count) return finish(placed);
-      cursor = ghost();
-      cursor.position.set(point.x, point.y);
-    };
-    const onContext = (e: Event) => e.preventDefault();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      finish(null);
-    };
-    view.addEventListener("pointermove", onMove);
-    view.addEventListener("pointerdown", onDown, true);
-    view.addEventListener("contextmenu", onContext, true);
-    document.addEventListener("keydown", onKey, true);
-  });
+  return pickPositions({ doc, count, overlays, problem, allowOverride: true });
 }
 
 interface DeployRequest {

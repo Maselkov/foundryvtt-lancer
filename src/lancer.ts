@@ -106,6 +106,7 @@ import {
   type SaveStat,
 } from "./module/flows/mines";
 import { beginEffectSave, requestApplyCondition } from "./module/flows/effect-actions";
+import { requestForcedMove } from "./module/flows/forced-movement";
 import { fromLid, fromLidMany, fromLidSync } from "./module/helpers/from-lid";
 import { addEnrichers } from "./module/helpers/text-enrichers";
 import { LancerNPCClassSheet } from "./module/item/npc-class-sheet";
@@ -690,6 +691,9 @@ Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
           actor.beginStructureFlow({ direct: true });
           break;
         }
+        case "forcedMove":
+          requestForcedMove(element);
+          break;
         case "mineDamage":
           beginMineDamage(element.dataset.detonation ?? "");
           break;
