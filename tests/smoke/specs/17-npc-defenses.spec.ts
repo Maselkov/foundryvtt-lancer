@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 
 /**
- * Siege Armor, Crush Targeting, Defense Net, Regenerative Shielding, Repulsion Field, the Type-3
- * Projected Shield, hazard regions and deployables that attack at the end of each round.
+ * Siege Armor, Crush Targeting, Defense Net, Regenerative Shielding, Repulsion Field and the Type-3
+ * Projected Shield.
  */
 
 const MISSING_FX_ASSETS =
@@ -160,7 +160,7 @@ async function systemFlow(gm: Page, actor: string, item: string) {
 }
 
 test.describe
-  .serial("Scrapline features", () => {
+  .serial("NPC defenses and attack modifiers", () => {
     test.beforeEach(({ log }) => log.allow(MISSING_FX_ASSETS));
     test.afterEach(async ({ gm }) => restoreDice(gm));
 
@@ -311,44 +311,10 @@ test.describe
       expect(card.content).toContain("Projected Shield");
     });
 
-    test("Repulsion Field, hazards and an end-of-round turret", async ({ gm }) => {
+    test("Repulsion Field: next to the Ultra on your turn, once a turn", async ({ gm }) => {
       await gm.evaluate(async () => {
         const g = globalThis as any;
         const scene = g.canvas.scene;
-        // A hazard over where the Shooter will stand, one without a save and one with
-        await scene.createEmbeddedDocuments("Region", [
-          {
-            name: "Arc",
-            shapes: [{ type: "rectangle", x: 600, y: 400, width: 200, height: 300 }],
-            behaviors: [{ type: "hazard", system: { save: "none", damage: "2", damageType: "Energy" } }],
-          },
-          {
-            name: "Sparks",
-            shapes: [{ type: "rectangle", x: 600, y: 400, width: 200, height: 300 }],
-            behaviors: [{ type: "hazard", system: { save: "agi", saveTarget: 12, damage: "1", damageType: "Energy" } }],
-          },
-        ]);
-        const turret = await g.getDocumentClass("Actor").create({
-          name: "Scrap Turret",
-          type: "deployable",
-          system: {
-            stats: { hp: "5", evasion: 6, edef: 6, size: 1 },
-            actions: [
-              {
-                name: "Scrap Cannon",
-                activation: "Other",
-                trigger: "End of each round, while the reactor is live.",
-                terse: "+1 vs nearest PC in Range 10; 3 Kinetic.",
-                detail: "Ranged attack +1, 3 Kinetic damage on a hit.",
-                damage: [{ type: "Kinetic", val: "3" }],
-                range: [{ type: "Range", val: 10 }],
-              },
-            ],
-          },
-          prototypeToken: { actorLink: false },
-        });
-        const data = (await turret.getTokenDocument({ x: 1000, y: 500, disposition: -1 })).toObject();
-        await scene.createEmbeddedDocuments("Token", [data]);
         const combat = await g.getDocumentClass("Combat").create({ scene: scene.id, active: true });
         await combat.createEmbeddedDocuments(
           "Combatant",
@@ -375,7 +341,7 @@ test.describe
       // Moving next to Kell on its turn: 2 Energy (Tier 1) and 2 heat, and a Systems save
       const hp = await stat(gm, "Shooter", "system.hp.value");
       const heat = await stat(gm, "Shooter", "system.heat.value");
-      let n = await messageCount(gm);
+      const n = await messageCount(gm);
       await gm.evaluate(async () => {
         await (globalThis as any).canvas.scene.tokens.getName("Shooter").update({ x: 700, y: 500 });
         await new Promise(r => setTimeout(r, 1_500));
@@ -394,52 +360,5 @@ test.describe
         await new Promise(r => setTimeout(r, 1_000));
       });
       expect(await messagesWith(gm, n, "REPULSION FIELD")).toHaveLength(1);
-
-      // End of the round: the hazards go off and the turret gets its card
-      const hp2 = await stat(gm, "Shooter", "system.hp.value");
-      n = await messageCount(gm);
-      await gm.evaluate(async () => {
-        await (globalThis as any).game.combat.nextRound();
-        await new Promise(r => setTimeout(r, 1_500));
-      });
-      expect(await messagesWith(gm, n, "Arc")).toHaveLength(1);
-      expect(await stat(gm, "Shooter", "system.hp.value")).toBe(hp2 - 2);
-      const sparks = await messagesWith(gm, n, "Sparks");
-      expect(sparks).toHaveLength(1);
-      expect(sparks[0]).toContain('data-check-type="agi"');
-      expect(sparks[0]).toContain('data-save-target="12"');
-      const roundEnd = await messagesWith(gm, n, "END OF ROUND");
-      expect(roundEnd).toHaveLength(1);
-      expect(roundEnd[0]).toContain("Attack Shooter");
-
-      // The turret's attack uses its own action: +1, 3 Kinetic
-      const before = await messageCount(gm);
-      await gm.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>('#chat .flow-button[data-flow-type="turretAttack"]')].at(-1)!.click()
-      );
-      await gm.waitForSelector("#accdiff-hud");
-      await gm.waitForTimeout(400);
-      await gm.evaluate(() => document.querySelector<HTMLButtonElement>("#accdiff-hud button.submit")!.click());
-      await gm.waitForFunction(n => (globalThis as any).game.messages.size > n, before);
-      await gm.waitForTimeout(800);
-      const attack = await gm.evaluate(n => {
-        const m = (globalThis as any).game.messages.contents
-          .slice(n)
-          .find((m: any) => m.getFlag("lancer", "attackData"));
-        return { content: m.content as string, formulas: m.rolls.map((r: any) => r.formula).join(" | ") };
-      }, before);
-      expect(attack.content).toContain("SCRAP CANNON");
-      expect(attack.formulas).toMatch(/\+ ?1/);
-
-      // Switching the behavior off switches the hazard off
-      n = await messageCount(gm);
-      await gm.evaluate(async () => {
-        const g = globalThis as any;
-        for (const r of g.canvas.scene.regions.contents)
-          for (const b of r.behaviors.contents) if (b.type === "hazard") await b.update({ disabled: true });
-        await g.game.combat.nextRound();
-        await new Promise(r => setTimeout(r, 1_500));
-      });
-      expect(await messagesWith(gm, n, "Arc")).toHaveLength(0);
     });
   });

@@ -379,37 +379,9 @@ export class TurretAttackFlow extends BasicAttackFlow {
   ];
 }
 
-/**
- * The attack bonus written in a deployable action's text ("ranged attack +1", "+2 vs ..."), or 0.
- */
-function actionAttackBonus(action: any): number {
-  const text = `${action.terse ?? ""} ${String(action.detail ?? "").replace(/<[^>]+>/g, " ")}`;
-  const m = text.match(/(?:attack\s*\+|^\s*\+|\s\+)(\d+)/i);
-  return m ? Number(m[1]) : 0;
-}
-
 async function initTurretAttack(state: FlowState<LancerFlowState.AttackRollData>): Promise<boolean> {
   if (!state.data) throw new TypeError(`Attack flow state missing!`);
   const dep = state.actor;
-  // A deployable's own action (a homebrew turret that fires at the end of each round)
-  const actionIndex = (state.data as any).action_index as number | undefined;
-  const action = actionIndex !== undefined ? ((dep.system as any).actions ?? [])[actionIndex] : null;
-  if (action) {
-    state.data.title = (action.name || dep.name || "").toUpperCase();
-    state.data.attack_type = AttackType.Ranged;
-    state.data.grit = actionAttackBonus(action);
-    state.data.flat_bonus = 0;
-    (state.data as any).feature_damage = (action.damage ?? []).map((d: any) => ({ type: d.type, val: String(d.val) }));
-    state.data.acc_diff = AccDiffHudData.fromParams(
-      dep,
-      [],
-      `${state.data.title} attack`,
-      Array.from(game.user!.targets) as any,
-      state.data.grit,
-      0
-    );
-    return true;
-  }
   const owner = dep.is_deployable() && dep.system.owner?.id ? (fromUuidSync(dep.system.owner.id) as any) : null;
   const tier = tierOf(owner as LancerActor | null);
   state.data.title = game.i18n.localize("lancer.npcFeatures.turret.attackTitle");
@@ -429,11 +401,7 @@ async function initTurretAttack(state: FlowState<LancerFlowState.AttackRollData>
 }
 
 /** From a turret card's button: aim at the given target (or keep the current ones) and attack. */
-export async function beginTurretAttack(
-  tokenUuid: string,
-  targetUuid?: string,
-  actionIndex?: number
-): Promise<boolean> {
+export async function beginTurretAttack(tokenUuid: string, targetUuid?: string): Promise<boolean> {
   const turret = fromUuidSync(tokenUuid) as TokenDocument | null;
   const actor = turret?.actor as LancerActor | null;
   if (!turret || !actor) return false;
@@ -455,9 +423,7 @@ export async function beginTurretAttack(
     ui.notifications?.warn(game.i18n.localize("lancer.npcFeatures.turret.needTarget"));
     return false;
   }
-  const flow = new TurretAttackFlow(actor);
-  if (actionIndex !== undefined && Number.isFinite(actionIndex)) (flow.state.data as any).action_index = actionIndex;
-  return flow.begin();
+  return new TurretAttackFlow(actor).begin();
 }
 
 /**
@@ -920,8 +886,7 @@ function turnKey(): string | null {
  * REPULSION FIELD (Ultra): "When hostile characters start their turn adjacent to the Ultra or become
  * adjacent to the Ultra for the first time on their turn, they take {2/4/6} Energy damage + 2 heat
  * and must succeed on a Systems save or become Impaired until the end of their next turn."
- * Checked for the character whose turn it is. A destroyed Repulsion Field does nothing (so a scene
- * can switch it off by marking the system destroyed). Active GM only.
+ * Checked for the character whose turn it is. A destroyed Repulsion Field does nothing. Active GM only.
  */
 async function checkRepulsion(victim: TokenDocument, at: { x?: number; y?: number } = {}): Promise<void> {
   const key = turnKey();

@@ -29,8 +29,7 @@
     "RegionBehavior": {
       "cover": "Lancer Cover",
       "deployment": "Lancer Deployment Zone",
-      "mine": "Lancer Mine",
-      "hazard": "Lancer Hazard"
+      "mine": "Lancer Mine"
     }
   },
   "lancer": {
@@ -672,31 +671,6 @@
       "untilNextTurn": "{names} until the end of their next turn",
       "gruntSaved": "A Grunt that saves takes no damage.",
       "gruntHeat": "{name} is a Grunt: heat from another source destroys it."
-    },
-    "hazard": {
-      "behavior": {
-        "FIELDS": {
-          "save": {
-            "label": "Save",
-            "hint": "What characters in the area roll at the end of each round to avoid the damage. None: they just take it."
-          },
-          "saveTarget": { "label": "Save target", "hint": "The number the save has to reach." },
-          "damage": { "label": "Damage", "hint": "Taken on a failed save, rolled once per character (e.g. 2, 1d6)." },
-          "damageType": { "label": "Damage type" },
-          "ap": { "label": "Armor piercing" },
-          "text": {
-            "label": "Card text",
-            "hint": "What the chat card says happens. Leave blank for a description made from the settings."
-          }
-        }
-      },
-      "save": { "agi": "Agility", "hull": "Hull", "sys": "Systems", "eng": "Engineering", "none": "None" },
-      "damageLabel": "the hazard's damage",
-      "took": "took {damage}.",
-      "defaultSave": "End of the round: everyone in the area makes a {stat} save or takes {damage}.",
-      "defaultNoSave": "End of the round: everyone in the area takes {damage}.",
-      "roundEndTitle": "END OF ROUND",
-      "roundEndNote": "These deployables attack at the end of each round: the nearest hostile character in range."
     },
     "mechSystems": {
       "projectedShield": {
