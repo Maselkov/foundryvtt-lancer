@@ -392,6 +392,8 @@ export async function rollNormalDamage(state: FlowState<LancerFlowState.DamageRo
       const result = await _rollDamage(x, false, state.data.overkill);
       if (result) state.data.damage_results.push(result);
     }
+    // Cluster Munitions
+    state.data.damage_results.push(...(await perTargetDamage(state)));
 
     for (const x of allBonusDamage ?? []) {
       const result = await _rollDamage(x, true, state.data.overkill, x.target);
@@ -437,6 +439,45 @@ export async function rollNormalDamage(state: FlowState<LancerFlowState.DamageRo
   return true;
 }
 
+/** A formula in feature text: "{2/3/4}" is the value at the NPC's tier, anything else is as written. */
+function atTier(formula: string, item: LancerItem, actor: LancerActor): string {
+  if (!formula.startsWith("{")) return formula;
+  const tiers = formula.slice(1, -1).split("/");
+  const override = item.is_npc_feature() ? item.system.tier_override : 0;
+  const tier = (override || (actor.is_npc() ? actor.system.tier : 1) || 1) - 1;
+  return tiers[Math.min(Math.max(tier, 0), tiers.length - 1)];
+}
+
+/**
+ * CLUSTER MUNITIONS: "The Bombard's attacks deal +{2/3/4} damage to all targets for each target
+ * beyond the first." Counts everyone attacked, hit or missed. It isn't bonus damage, so it isn't
+ * halved against several targets. Only for attacks, not invades or damage from anything else.
+ */
+const PER_TARGET_TEXT = /\+\s*(\{[\d/]+\}|\d+)\s*damage to all targets for each target beyond the first/i;
+
+async function perTargetDamage(
+  state: FlowState<LancerFlowState.DamageRollData>
+): Promise<LancerFlowState.DamageResult[]> {
+  const actor = state.actor;
+  if (!actor.is_npc() || state.data!.invade) return [];
+  // With no item, it's an attack if it has results to show for it (a basic attack)
+  if (state.item ? !(state.item as LancerItem).is_weapon() : !state.data!.hit_results.length) return [];
+  const extra = state.data!.damage_hud_data!.targets.length - 1;
+  if (extra < 1) return [];
+  const type =
+    state.data!.damage_results.find(r => r.d_type !== DamageType.Heat && r.d_type !== DamageType.Burn)?.d_type ??
+    DamageType.Kinetic;
+  const out: LancerFlowState.DamageResult[] = [];
+  for (const item of actor.items) {
+    if (!item.is_npc_feature() || item.system.destroyed) continue;
+    const match = PER_TARGET_TEXT.exec(String(item.system.effect ?? "").replace(/<[^>]+>/g, " "));
+    if (!match) continue;
+    const roll = await new Roll(String(Number(atTier(match[1], item, actor)) * extra)).evaluate();
+    out.push({ roll, tt: await roll.getTooltip(), d_type: type, bonus: false, source: item.name ?? "" });
+  }
+  return out;
+}
+
 /**
  * "Deals +1d6 damage on critical hits" (Deadly, on the Ultra, Pirate and Veteran templates) and
  * "+{2/3/3} bonus damage on critical hits" (Deadly Precision): each such NPC feature that isn't
@@ -453,13 +494,7 @@ async function deadlyDamage(state: FlowState<LancerFlowState.DamageRollData>): P
     if (!item.is_npc_feature() || item.system.destroyed) continue;
     const match = DEADLY_TEXT.exec(String(item.system.effect ?? "").replace(/<[^>]+>/g, " "));
     if (!match) continue;
-    let formula = match[1];
-    if (formula.startsWith("{")) {
-      const tiers = formula.slice(1, -1).split("/");
-      const tier = (item.system.tier_override || actor.system.tier || 1) - 1;
-      formula = tiers[Math.min(Math.max(tier, 0), tiers.length - 1)];
-    }
-    const roll = await new Roll(formula).evaluate();
+    const roll = await new Roll(atTier(match[1], item, actor)).evaluate();
     roll.dice.forEach(d => (d.options.rollOrder = 2));
     out.push({ roll, tt: await roll.getTooltip(), d_type: type, bonus: true });
   }

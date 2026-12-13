@@ -8,7 +8,8 @@ import { BasicAttackFlow } from "./attack";
 import { DEPLOYER_FLAG, changeDeployedTokens, pickDeployPositions } from "./deploy";
 import type { FlowState, Step, Flow } from "./flow";
 import type { LancerFlowState } from "./interfaces";
-import { areaShape, isCharacter, tokenDistance } from "./mines";
+import { areaShape, isCharacter, spacesAround, tokenDistance } from "./mines";
+import { cellKey, pickPositions, shadeCells } from "../canvas/space-picker";
 import {
   attackModifiers,
   registerAttackModifier,
@@ -41,7 +42,8 @@ export type FeatureKey =
   | "defense_net"
   | "regenerative_shielding"
   | "crush_targeting"
-  | "repulsion_field";
+  | "repulsion_field"
+  | "earthshaker_shells";
 
 function nameSlug(name: string | null | undefined): string {
   return (name ?? "")
@@ -932,6 +934,116 @@ async function checkRepulsion(victim: TokenDocument, at: { x?: number; y?: numbe
 registerAttackModifier(crushModifier);
 registerAttackModifier(netModifier);
 
+// ===== Earthshaker Shells =====
+
+/** Flag on a piece of Earthshaker debris: the uuid of the NPC that fired the shell. */
+const DEBRIS_FLAG = "earthshakerDebris";
+const EARTHSHAKER_RADIUS = 3;
+const DEBRIS_COUNT = 2;
+
+/**
+ * EARTHSHAKER SHELLS: "characters within Burst 3 of the targeted space must succeed on a Hull save or
+ * be knocked Prone. Debris ... creating two Size 1 segments of hard cover in free spaces of the
+ * Bombard's choice (within the affected area)." Picks the space, then where the debris goes. The
+ * card offers the saves; the user's own targets are left alone, as the cannon's damage roll uses them.
+ * Cancelling either pick stops the flow, so the shell isn't spent.
+ */
+async function fireEarthshaker(
+  state: FlowState<LancerFlowState.SystemUseData>,
+  bombard: LancerActor
+): Promise<boolean> {
+  const shooter = sceneToken(bombard);
+  const scene = canvas.scene;
+  if (!shooter || !scene) {
+    ui.notifications?.warn(game.i18n.localize("lancer.npcFeatures.otherScene"));
+    return false;
+  }
+  const grid = scene.grid as any;
+  const TokenDoc = getDocumentClass("Token") as any;
+  const ghost = (img: string) =>
+    new TokenDoc({ name: "", width: 1, height: 1, texture: { src: img } }, { parent: scene }) as TokenDocument;
+  const centerOf = (p: Point): Point => ({ x: p.x + grid.sizeX / 2, y: p.y + grid.sizeY / 2 });
+
+  // The targeted space, with the area around it following the cursor
+  const shell = ghost("icons/svg/explosion.svg");
+  const areaAt = (p: Point): PIXI.Graphics => {
+    if (!grid.isGridless) return shadeCells(spacesAround(shell, EARTHSHAKER_RADIUS, p), 0xff7a1a);
+    const c = centerOf(p);
+    const radius = (EARTHSHAKER_RADIUS + 0.5) * grid.size;
+    return new PIXI.Graphics().beginFill(0xff7a1a, 0.18).drawCircle(c.x, c.y, radius).endFill();
+  };
+  const preview = new PIXI.Container();
+  const drawArea = (p: Point) => {
+    for (const old of preview.removeChildren()) old.destroy();
+    preview.addChild(areaAt(p));
+  };
+  ui.notifications?.info(game.i18n.localize("lancer.npcFeatures.earthshaker.aimHint"));
+  const aimed = await pickPositions({ doc: shell, overlays: [preview], onMove: drawArea });
+  if (!aimed) return false;
+  shell.updateSource({ x: aimed[0].x, y: aimed[0].y } as any);
+
+  // Where the debris lands: free spaces in the area
+  const rubble = ghost("icons/svg/mountain.svg");
+  const debris = ((scene as any).regions.contents as RegionDocument[]).filter(r =>
+    r.getFlag(game.system.id as any, DEBRIS_FLAG as any)
+  );
+  const free = (p: Point, placed: Point[]): boolean => {
+    const c = centerOf(p);
+    if (debris.some(r => (r as any).polygonTree.testPoint(c))) return false;
+    if (grid.isGridless) {
+      if (placed.some(o => Math.hypot(o.x - p.x, o.y - p.y) < grid.size)) return false;
+      return !(scene.tokens.contents as TokenDocument[]).some(t =>
+        (t.object as Token | null)?.bounds.contains(c.x, c.y)
+      );
+    }
+    const key = cellKey(grid.getOffset(c));
+    if (placed.some(o => cellKey(grid.getOffset(centerOf(o))) === key)) return false;
+    return !(scene.tokens.contents as TokenDocument[]).some(t =>
+      ((t as any).getOccupiedGridSpaceOffsets() as Offset[]).some(o => cellKey(o) === key)
+    );
+  };
+  ui.notifications?.info(game.i18n.localize("lancer.npcFeatures.earthshaker.debrisHint"));
+  const picked = await pickPositions({
+    doc: rubble,
+    count: DEBRIS_COUNT,
+    overlays: [areaAt(aimed[0])],
+    problem: (p, placed) => {
+      if (tokenDistance(rubble, shell, p) > EARTHSHAKER_RADIUS)
+        return game.i18n.localize("lancer.npcFeatures.earthshaker.outside");
+      return free(p, placed) ? null : game.i18n.localize("lancer.npcFeatures.earthshaker.notFree");
+    },
+    allowOverride: true,
+  });
+  if (!picked) return false;
+
+  const ground = shooter.document.elevation ?? 0;
+  await scene.createEmbeddedDocuments(
+    "Region",
+    picked.map(p => ({
+      name: game.i18n.localize("lancer.npcFeatures.earthshaker.debris"),
+      color: "#8a6a45",
+      shapes: [
+        grid.isGridless
+          ? { type: "rectangle", x: p.x, y: p.y, width: grid.sizeX, height: grid.sizeY }
+          : { type: "grid", offsets: [grid.getOffset(centerOf(p))] },
+      ],
+      elevation: { bottom: ground, top: ground + (grid.distance ?? 1) },
+      // Players need to see the cover they can use
+      visibility: CONST.REGION_VISIBILITY.ALWAYS,
+      behaviors: [{ type: "cover", system: { cover: "hard", size: 1 } }],
+      flags: { [game.system.id]: { [DEBRIS_FLAG]: bombard.uuid } },
+    })) as any
+  );
+
+  // Everyone in the area saves, friend or foe; hidden tokens aren't given away
+  state.data!.effect_targets = (scene.tokens.contents as TokenDocument[])
+    .filter(t => !t.hidden && isCharacter(t) && !isDefeated(t.actor as LancerActor | null))
+    .filter(t => tokenDistance(shell, t) <= EARTHSHAKER_RADIUS)
+    .map(t => t.object as Token | null)
+    .filter((t): t is Token => !!t);
+  return true;
+}
+
 // ===== Flow steps =====
 
 /**
@@ -951,6 +1063,7 @@ async function npcFeatureUse(state: FlowState<LancerFlowState.SystemUseData>): P
   }
   if (isFeature(item, "crush_targeting")) return useCrushTargeting(actor, item);
   if (isFeature(item, "defense_net")) return raiseDefenseNet(actor, item);
+  if (isFeature(item, "earthshaker_shells")) return fireEarthshaker(state, actor);
   return true;
 }
 

@@ -705,6 +705,13 @@
         "effect": "Crush Targeting → {name}",
         "modifier": "+3 Difficulty: Crush Targeting ({name}) means attacking anyone else is harder."
       },
+      "earthshaker": {
+        "aimHint": "Earthshaker Shells: click the targeted space. Right-click or Escape cancels.",
+        "debrisHint": "Now place two pieces of debris in free spaces inside the area. Right-click or Escape cancels the shot.",
+        "debris": "Earthshaker debris (hard cover)",
+        "outside": "Debris has to land inside the shell's area.",
+        "notFree": "Debris needs a free space."
+      },
       "defenseNet": {
         "title": "DEFENSE NET",
         "effect": "Defense Net (Immobilized)",

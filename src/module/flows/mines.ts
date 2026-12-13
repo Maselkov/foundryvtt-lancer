@@ -164,7 +164,7 @@ export function tokenDistance(a: TokenDocument, b: TokenDocument, aData: object 
 }
 
 /** The grid spaces within `range` of a token, the ones it stands in included. */
-function spacesAround(token: TokenDocument, range: number, at: object = {}): Offset[] {
+export function spacesAround(token: TokenDocument, range: number, at: object = {}): Offset[] {
   const grid = (token.parent as any).grid;
   const occupied = (token as any).getOccupiedGridSpaceOffsets(at) as Offset[];
   const is = occupied.map(o => o.i);

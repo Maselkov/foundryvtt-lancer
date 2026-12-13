@@ -71,6 +71,8 @@ export namespace LancerFlowState {
     d_type: DamageType;
     bonus: boolean;
     target?: LancerToken;
+    /** The feature this damage comes from, shown on the card (Cluster Munitions) */
+    source?: string;
   };
 
   export interface DamageResultSerialized extends Omit<DamageResult, "target"> {
@@ -295,6 +297,8 @@ export namespace LancerFlowState {
     tags?: Tag[];
     self_heat?: string; // The self heat roll string if present
     self_heat_result?: SelfHeatResult;
+    /** Who the effect applies to when the system picks them itself (an area), instead of the user's targets */
+    effect_targets?: Token[];
   }
 
   // Configuration passed to initiate the printing of a talent

@@ -21,7 +21,8 @@
     "**/*-lock.json",
     "**/node_modules",
     "public/assets",
-    "src/aws-exports.ts"
+    "src/aws-exports.ts",
+    "public/templates/chat/damage-card.hbs"
   ],
   "plugins": [
     "https://plugins.dprint.dev/json-0.21.3.wasm",

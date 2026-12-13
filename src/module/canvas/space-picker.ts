@@ -34,6 +34,8 @@ export interface PickOptions {
   problem?: (p: Point, placed: Point[]) => string | null;
   /** Shift-click places it anyway */
   allowOverride?: boolean;
+  /** Called when the ghost moves to another spot, such as to redraw an overlay that follows it */
+  onMove?: (p: Point) => void;
 }
 
 /**
@@ -83,8 +85,11 @@ export async function pickPositions(opts: PickOptions): Promise<Point[] | null> 
       container.destroy({ children: true });
       resolve(result);
     };
+    let last: Point | null = null;
     const onMove = (e: PointerEvent) => {
       const point = snap(e);
+      if (last?.x !== point.x || last?.y !== point.y) opts.onMove?.(point);
+      last = point;
       cursor.position.set(point.x, point.y);
       cursor.tint = !problem(point) || override(e) ? 0xffffff : 0xff5555;
     };

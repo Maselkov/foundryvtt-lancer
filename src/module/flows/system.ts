@@ -21,7 +21,7 @@ export class SystemFlow extends Flow<LancerFlowState.SystemUseData> {
     "checkItemDestroyed",
     "checkItemLimited",
     "checkItemCharged",
-    // Sniper's Mark, Engineer's Mark, Deployable Turret, Firebreak Shield
+    // Sniper's Mark, Engineer's Mark, Deployable Turret, Firebreak Shield, Earthshaker Shells...
     "npcFeatureUse",
     // Dominion's Breadth, the Walk of Kings, Ayah of the Syzygy
     "emperorSystemUse",
@@ -96,7 +96,7 @@ async function printSystemCard(
   // Buttons for the user's targets: apply what the system inflicts, or roll the save it calls for
   const effect_actions = effectActionsHtml({
     source: state.actor,
-    targets: Array.from(game.user?.targets ?? []) as Token[],
+    targets: state.data.effect_targets ?? (Array.from(game.user?.targets ?? []) as Token[]),
     always: [state.data.effect ?? ""],
     targetOnly: true,
   });

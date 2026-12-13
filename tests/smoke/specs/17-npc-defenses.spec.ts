@@ -176,8 +176,8 @@ test.describe
         await scene.view();
         await new Promise(r => setTimeout(r, 1_000));
       });
-      // Row 5: Shooter (column 1), Kell (column 8); the Aegis three rows below Kell
-      await mech(gm, { name: "Shooter", x: 100, y: 500, items: [FRAME, RIFLE, TYPE_3] });
+      // Row 5: Net Shooter (column 1), Kell (column 8); the Aegis three rows below Kell
+      await mech(gm, { name: "Net Shooter", x: 100, y: 500, items: [FRAME, RIFLE, TYPE_3] });
       await npc(gm, {
         name: "Kell",
         x: 800,
@@ -202,7 +202,7 @@ test.describe
       const before = await messageCount(gm);
       await gm.evaluate(() => {
         (globalThis as any).__smokeFlow = (globalThis as any).game.actors
-          .getName("Shooter")
+          .getName("Net Shooter")
           .items.getName("Rifle")
           .beginDamageFlow();
       });
@@ -223,12 +223,12 @@ test.describe
     });
 
     test("Crush Targeting: +3 Difficulty attacking anyone but the Goliath", async ({ gm }) => {
-      await target(gm, ["Shooter"]);
+      await target(gm, ["Net Shooter"]);
       await systemFlow(gm, "Kell", "CRUSH TARGETING");
-      const vsAegis = await rollAttack(gm, shoot("Shooter", "Aegis", "Rifle"));
+      const vsAegis = await rollAttack(gm, shoot("Net Shooter", "Aegis", "Rifle"));
       expect(vsAegis.formulas).toContain("3d6kh1");
       expect(vsAegis.content).toContain("Crush Targeting");
-      const vsKell = await rollAttack(gm, shoot("Shooter", "Kell", "Rifle"));
+      const vsKell = await rollAttack(gm, shoot("Net Shooter", "Kell", "Rifle"));
       expect(vsKell.formulas).not.toContain("d6kh1");
     });
 
@@ -243,7 +243,7 @@ test.describe
         )
       ).toBe(1);
 
-      const card = await rollAttack(gm, shoot("Shooter", "Kell", "Rifle"));
+      const card = await rollAttack(gm, shoot("Net Shooter", "Kell", "Rifle"));
       expect(card.formulas).toContain("2d6kh1");
       expect(card.content).toContain("Defense Net");
 
@@ -284,7 +284,7 @@ test.describe
         );
       });
       await maxDice(gm);
-      const crit = await rollAttack(gm, shoot("Shooter", "Aegis", "Rifle"));
+      const crit = await rollAttack(gm, shoot("Net Shooter", "Aegis", "Rifle"));
       expect(crit.formulas).not.toContain("d6kh1");
       expect(crit.content).toContain("critical hit is a normal hit");
     });
@@ -293,7 +293,7 @@ test.describe
       await target(gm, ["Kell"]);
       await gm.evaluate(async () =>
         (globalThis as any).game.actors
-          .getName("Shooter")
+          .getName("Net Shooter")
           .items.getName("Type-3 Projected Shield")
           .beginActivationFlow("system.actions.0")
       );
@@ -302,11 +302,11 @@ test.describe
         await gm.evaluate(
           () =>
             (globalThis as any).game.actors
-              .getName("Shooter")
+              .getName("Net Shooter")
               .effects.filter((e: any) => e.getFlag("lancer", "projectedShield")).length
         )
       ).toBe(1);
-      const card = await rollAttack(gm, shoot("Kell", "Shooter", "Drum Shotgun"));
+      const card = await rollAttack(gm, shoot("Kell", "Net Shooter", "Drum Shotgun"));
       expect(card.formulas).toContain("2d6kh1");
       expect(card.content).toContain("Projected Shield");
     });
@@ -318,42 +318,42 @@ test.describe
         const combat = await g.getDocumentClass("Combat").create({ scene: scene.id, active: true });
         await combat.createEmbeddedDocuments(
           "Combatant",
-          ["Shooter", "Kell", "Aegis"].map(n => {
+          ["Net Shooter", "Kell", "Aegis"].map(n => {
             const t = scene.tokens.getName(n);
             return { tokenId: t.id, sceneId: scene.id, actorId: t.actorId };
           })
         );
         await combat.startCombat();
         await new Promise(r => setTimeout(r, 500));
-        await combat.activateCombatant(combat.combatants.find((c: any) => c.name === "Shooter").id);
+        await combat.activateCombatant(combat.combatants.find((c: any) => c.name === "Net Shooter").id);
         await new Promise(r => setTimeout(r, 800));
       });
-      // The Projected Shield ran out at the start of the Shooter's turn
+      // The Projected Shield ran out at the start of the Net Shooter's turn
       expect(
         await gm.evaluate(
           () =>
             (globalThis as any).game.actors
-              .getName("Shooter")
+              .getName("Net Shooter")
               .effects.filter((e: any) => e.getFlag("lancer", "projectedShield")).length
         )
       ).toBe(0);
 
       // Moving next to Kell on its turn: 2 Energy (Tier 1) and 2 heat, and a Systems save
-      const hp = await stat(gm, "Shooter", "system.hp.value");
-      const heat = await stat(gm, "Shooter", "system.heat.value");
+      const hp = await stat(gm, "Net Shooter", "system.hp.value");
+      const heat = await stat(gm, "Net Shooter", "system.heat.value");
       const n = await messageCount(gm);
       await gm.evaluate(async () => {
-        await (globalThis as any).canvas.scene.tokens.getName("Shooter").update({ x: 700, y: 500 });
+        await (globalThis as any).canvas.scene.tokens.getName("Net Shooter").update({ x: 700, y: 500 });
         await new Promise(r => setTimeout(r, 1_500));
       });
       const repulsion = await messagesWith(gm, n, "REPULSION FIELD");
       expect(repulsion).toHaveLength(1);
       expect(repulsion[0]).toContain('data-check-type="sys"');
-      expect(await stat(gm, "Shooter", "system.hp.value")).toBe(hp - 2);
-      expect(await stat(gm, "Shooter", "system.heat.value")).toBe(heat + 2);
+      expect(await stat(gm, "Net Shooter", "system.hp.value")).toBe(hp - 2);
+      expect(await stat(gm, "Net Shooter", "system.heat.value")).toBe(heat + 2);
       // Only the first time this turn
       await gm.evaluate(async () => {
-        const t = (globalThis as any).canvas.scene.tokens.getName("Shooter");
+        const t = (globalThis as any).canvas.scene.tokens.getName("Net Shooter");
         await t.update({ x: 600 });
         await new Promise(r => setTimeout(r, 500));
         await t.update({ x: 700 });
